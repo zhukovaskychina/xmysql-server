@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/zhukovaskychina/xmysql-server/server/common"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
@@ -151,6 +152,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				rewritten, err := rewriteExtractDateFunctions(query)
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				if rewritten != query {
@@ -170,6 +172,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				rewritten, err := executor.rewriteNestedCTESubqueries(query)
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				if rewritten != "" && rewritten != query {
@@ -189,6 +192,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				unlock, err := executor.acquireStatementTableLocks(ctx, ctx.Session, query, databaseName)
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				ctx.AddCleanup(unlock)
@@ -206,6 +210,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				globalUnlock, err := executor.acquireGlobalReadLockForStatement(ctx.Context, ctx.Session, query)
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				ctx.AddCleanup(globalUnlock)
@@ -220,9 +225,11 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				if err := validateCTEQuerySyntax(query); err != nil {
 					if ctx != nil {
 						ctx.ResultType = common.RESULT_TYPE_QUERY
+						ctx.MetricError = true
 						// Legacy emitted the wrapped error but kept the raw parse
 						// text as Result.Message.
-						ctx.ResultMessage = err.Error()
+						message := err.Error()
+						ctx.ResultMessage = &message
 					}
 					return true, newExecutorErrorf("cte-parse", ExecutionErrorCodeValidation, databaseName, "", query, err, "invalid CTE statement")
 				}
@@ -271,7 +278,11 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 					return false, nil
 				}
 				ctx.ResultType = common.RESULT_TYPE_QUERY
-				return executor.executeParsedPreparedStatement(ctx, ctx.Session, prepared, databaseName, results)
+				handled, err := executor.executeParsedPreparedStatement(ctx, ctx.Session, prepared, databaseName, results)
+				if err != nil {
+					ctx.MetricError = true
+				}
+				return handled, err
 			},
 		},
 		// 14. executeParsedComponentLifecycle: emits its own result.
@@ -291,7 +302,11 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 					return false, nil
 				}
 				ctx.ResultType = common.RESULT_TYPE_QUERY
-				return executor.executeParsedComponentLifecycle(ctx, ctx.Session, component)
+				handled, err := executor.executeParsedComponentLifecycle(ctx, ctx.Session, component)
+				if err != nil {
+					ctx.MetricError = true
+				}
+				return handled, err
 			},
 		},
 		// 15. executeParsedReplicationAdmin: caller emits the success result.
@@ -316,6 +331,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 					return false, nil
 				}
 				if err != nil {
+					ctx.MetricError = true
 					return true, err
 				}
 				results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Message: "statement executed successfully"}
@@ -331,7 +347,11 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 					return false, nil
 				}
 				ctx.ResultType = common.RESULT_TYPE_QUERY
-				return executor.executeSQLPreparedStatementCompatibility(ctx, ctx.Session, query, databaseName, results)
+				handled, err := executor.executeSQLPreparedStatementCompatibility(ctx, ctx.Session, query, databaseName, results)
+				if err != nil {
+					ctx.MetricError = true
+				}
+				return handled, err
 			},
 		},
 		// 17. normalizedTransactionCommand + executeTransactionCommand: emits
@@ -366,6 +386,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 					return false, nil
 				}
 				if err != nil {
+					ctx.MetricError = true
 					return true, err
 				}
 				if !isXARecoverQuery(query) {
@@ -397,6 +418,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				result, err := executor.executeParsedAdmin(ctx, admin, ctx.Session)
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				if result == nil {
@@ -421,6 +443,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				if ctx.AdminResult != nil {
@@ -446,6 +469,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Message: "statement executed successfully"}
@@ -461,6 +485,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				if err := rejectUnsupportedCreateTableConstraintsSQL(query); err != nil {
 					if ctx != nil {
 						ctx.ResultType = common.RESULT_TYPE_QUERY
+						ctx.MetricError = true
 					}
 					return true, err
 				}
@@ -482,6 +507,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -525,6 +551,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -600,6 +627,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -620,6 +648,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -699,6 +728,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				message := "ALTER TABLE TABLESPACE executed successfully"
@@ -724,6 +754,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -744,6 +775,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -764,6 +796,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -784,6 +817,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -804,6 +838,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					return true, err
 				}
 				return true, nil
@@ -848,6 +883,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				results <- &Result{ResultType: common.RESULT_TYPE_DDL, Message: "ALTER TABLE executed successfully"}
@@ -869,6 +905,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				results <- &Result{ResultType: common.RESULT_TYPE_DDL, Message: "ALTER TABLE executed successfully"}
@@ -890,9 +927,603 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
+					ctx.MetricError = true
 					return true, err
 				}
 				results <- &Result{ResultType: common.RESULT_TYPE_DDL, Message: fmt.Sprintf("%d table(s) dropped successfully", dropped)}
+				return true, nil
+			},
+		},
+		// 46. executeGeneralWindowQuery: emits its own result on success. Its
+		// error is recorded as a failed statement (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "general-window",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeGeneralWindowQuery(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 47. executeAdvancedWindowQuery: emits its own result on success. Its
+		// error carries an empty Result.Message and does not fail the statement
+		// metric, matching the legacy inline branch.
+		&compatibilityHandler{
+			name:  "advanced-window",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeAdvancedWindowQuery(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := ""
+					ctx.ResultMessage = &message
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 48. executeCTECompatibility: emits its own result on success. Its
+		// error is recorded as a failed statement (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "cte-compat",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeCTECompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 49. executeCorrelatedScalarSubqueryCompatibility: emits its own
+		// result on success. Its error is recorded as a failed statement.
+		&compatibilityHandler{
+			name:  "correlated-scalar",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeCorrelatedScalarSubqueryCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 50. executeCorrelatedPredicateSubqueryCompatibility: emits its own
+		// result on success. Its error is recorded as a failed statement.
+		&compatibilityHandler{
+			name:  "correlated-predicate",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeCorrelatedPredicateSubqueryCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 51. executeCorrelatedDerivedOuterCompatibility: emits its own result
+		// on success. Its error is recorded as a failed statement.
+		&compatibilityHandler{
+			name:  "correlated-derived-outer",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeCorrelatedDerivedOuterCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 52. executeCorrelatedSubqueryCompatibility: emits its own result on
+		// success. Its error is recorded as a failed statement.
+		&compatibilityHandler{
+			name:  "correlated-subquery",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeCorrelatedSubqueryCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 53. rewriteCorrelatedDMLSubquery: on a successful rewrite it updates
+		// ctx.RawQuery and lets the chain continue; on error it is recorded as a
+		// failed statement.
+		&compatibilityHandler{
+			name:  "rewrite-correlated-dml",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				rewritten, handled, err := executor.rewriteCorrelatedDMLSubquery(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
+					return true, err
+				}
+				ctx.RawQuery = rewritten
+				return false, nil
+			},
+		},
+		// 54. executeSimpleWindowQuery: emits its own result on success. Its
+		// error carries an empty Result.Message and does not fail the statement
+		// metric, matching the legacy inline branch.
+		&compatibilityHandler{
+			name:  "simple-window",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeSimpleWindowQuery(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := ""
+					ctx.ResultMessage = &message
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 55. executeViewDDL: emits its own result; boolean handled only.
+		&compatibilityHandler{
+			name:  "view-ddl",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeViewDDL(ctx, query, databaseName), nil
+			},
+		},
+		// 56. executeShowCreateView: emits its own result; boolean handled only.
+		&compatibilityHandler{
+			name:  "show-create-view",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeShowCreateView(ctx, query, databaseName), nil
+			},
+		},
+		// 57. rewriteSimpleCTEQuery: rewrite-only on success. A parse error
+		// carries an empty Result.Message and does not fail the statement metric;
+		// an unsupported non-recursive CTE is a failed statement.
+		&compatibilityHandler{
+			name:  "rewrite-simple-cte",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				rewritten, err := executor.rewriteSimpleCTEQuery(query)
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := ""
+					ctx.ResultMessage = &message
+					return true, err
+				}
+				if rewritten != "" {
+					ctx.RawQuery = rewritten
+					return false, nil
+				}
+				if withStatementPrefix(query) && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(query)), "with recursive ") {
+					err := common.NewErr(common.ErrNotSupportedYet, "CTE")
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
+					return true, err
+				}
+				return false, nil
+			},
+		},
+		// 58. rewriteViewQueryForExecution: rewrite-only. Its error carries an
+		// empty Result.Message and does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "rewrite-view-query",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				rewritten, err := executor.rewriteViewQueryForExecution(query, databaseName)
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := ""
+					ctx.ResultMessage = &message
+					return true, err
+				}
+				if rewritten != "" {
+					ctx.RawQuery = rewritten
+				}
+				return false, nil
+			},
+		},
+		// 59. executeAdminReadQuery: emits its own result; boolean handled only.
+		&compatibilityHandler{
+			name:  "admin-read",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeAdminReadQuery(ctx, query, databaseName), nil
+			},
+		},
+		// 60. executePerformanceSchemaThreadsUpdate: caller emits the returned
+		// result. Its error does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "ps-threads-update",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				result, handled, err := executor.executePerformanceSchemaThreadsUpdate(query, ctx.Session)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				results <- result
+				return true, nil
+			},
+		},
+		// 61. executePerformanceSchemaSetupActorsMutation: caller emits the
+		// returned result. Its error does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "ps-setup-actors",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				result, handled, err := executor.executePerformanceSchemaSetupActorsMutation(query, ctx.Session)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				results <- result
+				return true, nil
+			},
+		},
+		// 62. executePerformanceSchemaSetupObjectsMutation: caller emits the
+		// returned result. Its error does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "ps-setup-objects",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				result, handled, err := executor.executePerformanceSchemaSetupObjectsMutation(query, ctx.Session)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				results <- result
+				return true, nil
+			},
+		},
+		// 63. executePerformanceSchemaSetupUpdate: caller emits the returned
+		// result. Its error does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "ps-setup-update",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				result, handled, err := executor.executePerformanceSchemaSetupUpdate(query, ctx.Session)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				results <- result
+				return true, nil
+			},
+		},
+		// 64. executeInformationSchemaMetadataSelect: emits its own result. Its
+		// error is wrapped and does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "info-schema-metadata-select",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				selectResult, handled, err := executor.executeInformationSchemaMetadataSelect(query, ctx.Session)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := "metadata SELECT query failed"
+					ctx.ResultMessage = &message
+					return true, newExecutorErrorf("execute-metadata-select", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute metadata SELECT failed")
+				}
+				selectResult = normalizeInformationSchemaAggregate(query, selectResult)
+				results <- &Result{
+					ResultType: common.RESULT_TYPE_QUERY,
+					Data:       selectResult,
+					Message:    fmt.Sprintf("SELECT query executed successfully, %d rows returned", selectResult.RowCount),
+				}
+				return true, nil
+			},
+		},
+		// 65. executeDerivedTableCompatibility: emits its own result on success.
+		// Its error is wrapped and does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "derived-table",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeDerivedTableCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := "derived table query failed"
+					ctx.ResultMessage = &message
+					return true, newExecutorErrorf("execute-derived-table", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute derived table failed")
+				}
+				return true, nil
+			},
+		},
+		// 66. Set operation dispatch (mixed, UNION, INTERSECT/EXCEPT): emits its
+		// own result. Its errors do not fail the statement metric.
+		&compatibilityHandler{
+			name:  "set-operations",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				if isInsertOrReplaceQuery(query) {
+					return false, nil
+				}
+				if branches, operators, ok := splitSetOperationQuery(query); ok && hasNonUnionSetOperator(operators) {
+					selectResult, err := executor.executeMixedSetOperationQuery(ctx, branches, operators, databaseName)
+					if err != nil {
+						ctx.ResultType = common.RESULT_TYPE_QUERY
+						message := "set operation failed"
+						ctx.ResultMessage = &message
+						return true, newExecutorErrorf("execute-set-operation", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute set operation failed")
+					}
+					results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Data: selectResult, Message: fmt.Sprintf("set operation executed successfully, %d rows returned", selectResult.RowCount)}
+					return true, nil
+				}
+				if branches, unionAll, ok := splitUnionQuery(query); ok {
+					selectResult, err := executor.executeUnionQuery(ctx, branches, unionAll, databaseName)
+					if err != nil {
+						ctx.ResultType = common.RESULT_TYPE_QUERY
+						message := "UNION query failed"
+						ctx.ResultMessage = &message
+						return true, newExecutorErrorf("execute-union", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute UNION failed")
+					}
+					results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Data: selectResult, Message: fmt.Sprintf("UNION query executed successfully, %d rows returned", selectResult.RowCount)}
+					return true, nil
+				}
+				if branches, operators, ok := splitIntersectExceptQuery(query); ok {
+					selectResult, err := executor.executeIntersectExceptQuery(ctx, branches, operators, databaseName)
+					if err != nil {
+						ctx.ResultType = common.RESULT_TYPE_QUERY
+						message := "set operation failed"
+						ctx.ResultMessage = &message
+						return true, newExecutorErrorf("execute-set-operation", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute set operation failed")
+					}
+					results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Data: selectResult, Message: fmt.Sprintf("set operation executed successfully, %d rows returned", selectResult.RowCount)}
+					return true, nil
+				}
+				return false, nil
+			},
+		},
+		// 67. rewriteSimpleInSubquery: rewrite-only. Its error is wrapped and does
+		// not fail the statement metric.
+		&compatibilityHandler{
+			name:  "rewrite-simple-in",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				rewritten, err := executor.rewriteSimpleInSubquery(ctx, query, databaseName)
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := "subquery failed"
+					ctx.ResultMessage = &message
+					return true, newExecutorErrorf("execute-subquery", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute subquery failed")
+				}
+				if rewritten != "" {
+					ctx.RawQuery = rewritten
+				}
+				return false, nil
+			},
+		},
+		// 68. rewriteSimpleQuantifiedSubqueries: rewrite-only. Its error is
+		// wrapped and does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "rewrite-quantified",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				rewritten, err := executor.rewriteSimpleQuantifiedSubqueries(ctx, query, databaseName)
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := "quantified subquery failed"
+					ctx.ResultMessage = &message
+					return true, newExecutorErrorf("execute-quantified-subquery", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute quantified subquery failed")
+				}
+				if rewritten != "" {
+					ctx.RawQuery = rewritten
+				}
+				return false, nil
+			},
+		},
+		// 69. rewriteSimpleScalarSubqueries: rewrite-only. Its error is wrapped
+		// and does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "rewrite-scalar-subquery",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				rewritten, err := executor.rewriteSimpleScalarSubqueries(ctx, query, databaseName)
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					message := "scalar subquery failed"
+					ctx.ResultMessage = &message
+					return true, newExecutorErrorf("execute-scalar-subquery", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute scalar subquery failed")
+				}
+				if rewritten != "" {
+					ctx.RawQuery = rewritten
+				}
+				return false, nil
+			},
+		},
+		// 70. rewriteSessionUserVariables: rewrite only.
+		&compatibilityHandler{
+			name:  "rewrite-session-user-variables",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				if rewritten := executor.rewriteSessionUserVariables(query, ctx.Session); rewritten != query {
+					ctx.RawQuery = rewritten
+				}
+				return false, nil
+			},
+		},
+		// 71. rewriteSessionMetadataFunctions: rewrite only.
+		&compatibilityHandler{
+			name:  "rewrite-session-metadata-functions",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				if rewritten := rewriteSessionMetadataFunctions(query); rewritten != query {
+					ctx.RawQuery = rewritten
+				}
+				return false, nil
+			},
+		},
+		// 72. rewriteQualifiedSystemVariables: rewrite only.
+		&compatibilityHandler{
+			name:  "rewrite-qualified-system-variables",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				if rewritten := rewriteQualifiedSystemVariables(query); rewritten != query {
+					ctx.RawQuery = rewritten
+				}
+				return false, nil
+			},
+		},
+		// 73. executeXACompatibility (second pass): caller emits the success
+		// result. Its error does not fail the statement metric.
+		&compatibilityHandler{
+			name:  "xa-compat-second",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeXACompatibility(ctx, ctx.Session, query)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				if !isXARecoverQuery(query) {
+					results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Message: "XA statement executed successfully"}
+				}
 				return true, nil
 			},
 		},
