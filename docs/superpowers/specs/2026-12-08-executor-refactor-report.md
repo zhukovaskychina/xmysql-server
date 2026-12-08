@@ -12,7 +12,7 @@
 
 | 指标 | 重构前（`ba418c4`） | 重构后（本提交） | 设计目标 |
 |---|---|---|---|
-| `server/innodb/engine/executor.go` 行数 | 27,087 | 862 | ≤ 1,500 |
+| `server/innodb/engine/executor.go` 行数 | 27,087 | 858 | ≤ 1,500 |
 | `executor.go` 顶层函数数（`^func `） | 749 | 33 | — |
 | `executor.go` 中 `*XMySQLExecutor` 方法数 | 405 | 23 | 接近 40（公开 API + 构造 + 装配） |
 | `executeQuery` 行数 | 896（`executor.go:2760-3655`，44 个 `if handled` 块） | 8（转发到 `ExecutionPipeline.Run`） | ≤ 150 |
@@ -48,7 +48,7 @@
 `executor_active_statement.go`、`executor_performance_schema.go`）见 §2 的每任务
 commit 与纯搬迁验证，因此逐文件行数上限标准可对照审计。
 
-注：`executor_performance_schema.go` 为 6,490 行，超过设计软上限 ≤5,000；原因是
+注：`executor_performance_schema.go` 为 6,497 行，超过设计软上限 ≤5,000；原因是
 193 个 P_S view/settings 函数按 R42 有意延后搬迁。
 
 ## 2. 每任务 commit
