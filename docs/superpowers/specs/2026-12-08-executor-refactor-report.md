@@ -216,14 +216,15 @@ commit”约束）。
 每个任务一个独立 commit，可按逆序单独 revert，不依赖跨任务重命名：
 
 ```
-a2cdbea (Task 14) → 926626a (Task 13) → 3339dd4/505c3ba (Task 12)
-→ 60835e1 (Task 11b) → f2bbf43/8e3e6b8 (Task 11) → c796a72 (Task 10)
+c52e92b (Task 15) → a2cdbea (Task 14) → 926626a (Task 13)
+→ 3339dd4/505c3ba (Task 12) → 60835e1 (Task 11b)
+→ f2bbf43/8e3e6b8 (Task 11) → c796a72 (Task 10)
 → 04307dd/0f8dd6b (Task 9) → feb7b68 (Task 8) → df9678f (Task 7)
 → 8a4c27c/49480c6 (Task 6) → 2f41686/3ea17b7 (Task 5) → 9743b22 (Task 4)
 → 7bb9c1f (Task 3) → 331fa3f/cd950fb (Task 2) → 472752b (Task 1)
 ```
 
-- 撤销全部：`git revert --no-commit a2cdbea^..HEAD`（或按上表逐个 revert）。
+- 撤销全部：`git revert --no-commit ba418c4..HEAD`（或按上表逐个 revert）。
 - 只回滚某个任务时，注意 Task 12 依赖 Task 8-11b 的 handler 链，Task 13/14
   依赖 Task 12 的 pipeline；逆序 revert 最安全。
 - **修复提交**：`2f41686`（Task 5 nil 接收者）、`04307dd`（Task 9 错误发射）、
