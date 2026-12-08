@@ -148,7 +148,7 @@ func (f *fakeReplicationControl) RunTransactionJournalSyncHook(string) (bool, er
 func TestReplicationControlReceivesCommit(t *testing.T) {
 	executor := NewXMySQLExecutor(nil, &conf.Cfg{DataDir: t.TempDir()})
 	control := &fakeReplicationControl{}
-	executor.SetReplicationControlForTesting(control)
+	executor.setReplicationControlForTesting(control)
 	require.NoError(t, executor.replication.CommitTransaction(nil, nil))
 	require.Equal(t, 1, control.commits)
 }
@@ -156,7 +156,7 @@ func TestReplicationControlReceivesCommit(t *testing.T) {
 func TestReplicationControlReceivesCommitTransactionWithID(t *testing.T) {
 	executor := NewXMySQLExecutor(nil, &conf.Cfg{DataDir: t.TempDir()})
 	control := &fakeReplicationControl{}
-	executor.SetReplicationControlForTesting(control)
+	executor.setReplicationControlForTesting(control)
 	statements := []replication.Statement{{Database: "app", SQL: "insert into t values (1)"}}
 	require.NoError(t, executor.replication.CommitTransactionWithID("tx-1", nil, statements))
 	require.Equal(t, 1, control.commits)
@@ -167,7 +167,7 @@ func TestReplicationControlReceivesCommitTransactionWithID(t *testing.T) {
 func TestExecutorCommitPathUsesReplicationControl(t *testing.T) {
 	executor := NewXMySQLExecutor(nil, &conf.Cfg{DataDir: t.TempDir()})
 	control := &fakeReplicationControl{}
-	executor.SetReplicationControlForTesting(control)
+	executor.setReplicationControlForTesting(control)
 	session := newTestMySQLSession()
 	state := &sessionTransactionState{
 		Statements: []replication.Statement{{Database: "app", SQL: "insert into t values (1)"}},
@@ -282,7 +282,7 @@ func TestReplicationControlExposesTestHooks(t *testing.T) {
 func TestInjectedReplicationControlReceivesAdministrativeOperations(t *testing.T) {
 	executor := NewXMySQLExecutor(nil, &conf.Cfg{DataDir: t.TempDir()})
 	control := &fakeReplicationControl{}
-	executor.SetReplicationControlForTesting(control)
+	executor.setReplicationControlForTesting(control)
 
 	require.NoError(t, executor.replication.Start())
 	require.NoError(t, executor.replication.Stop())

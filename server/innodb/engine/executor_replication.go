@@ -98,10 +98,10 @@ func (e *XMySQLExecutor) replicationControlConfig() ReplicationControlConfig {
 	return &defaultReplicationControl{executor: e, state: &e.replicationControlState}
 }
 
-// SetReplicationControlForTesting replaces the executor's replication control.
-// It exists for fault-injection tests and embedders that provide their own
-// runtime; production wiring keeps using the SetReplication* adapters.
-func (e *XMySQLExecutor) SetReplicationControlForTesting(control ReplicationControl) {
+// setReplicationControlForTesting replaces the executor's replication control.
+// It exists for fault-injection tests; production wiring keeps using the
+// SetReplication* adapters.
+func (e *XMySQLExecutor) setReplicationControlForTesting(control ReplicationControl) {
 	if e == nil {
 		return
 	}

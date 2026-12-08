@@ -141,7 +141,8 @@ commit”约束）。
 - **R13 / R17 / R21**：事件调度器、P_S history、source/replica 重连、Windows
   文件锁等失败为既有 flaky（全量负载下偶发，隔离可复现通过），不计新增失败。
 - **R25**：测试注入点命名为 `SetReplicationControlForTesting`，因为
-  `SetReplicationControl` 已被 START/STOP 适配器占用且禁止重命名。
+  `SetReplicationControl` 已被 START/STOP 适配器占用且禁止重命名；收尾时因它
+  只在同包测试使用，改为非导出 `setReplicationControlForTesting`。
 - **R31**：不引入 `Priority`；注册顺序是唯一排序依据。
 - **R39**：结果发射契约升级为 `ExecutionContext.MetricError` +
   `ResultMessage *string`，以逐块保持旧的指标与消息语义。
@@ -156,20 +157,19 @@ commit”约束）。
 比较范围：`XMySQLExecutor` 的导出方法（`^func \(e \*XMySQLExecutor\) [A-Z]`）。
 
 - 重构前（`ba418c4` 全包）：47 个。
-- 重构后（`HEAD` 全包）：48 个。
-- **删除：0；签名变更：0。**
-- **新增：1** —— `SetReplicationControlForTesting(control ReplicationControl)`。
+- 重构后（`HEAD` 全包）：47 个。
+- **删除：0；签名变更：0；新增：0。**
 
-该新增方法来自 Task 6（`49480c6`，账本 R25）：用于替换测试中的复制控制实现。
-设计允许新增协作类型；但严格按“现有导出方法签名不变”的口径，它扩大了
-`XMySQLExecutor` 的导出方法面，登记在此。本任务未改动任何 API。
+Task 6 曾新增 `SetReplicationControlForTesting`（`49480c6`，账本 R25）作为测试
+注入点。收尾时确认它只被同包测试使用，已改为非导出
+`setReplicationControlForTesting`，导出方法面恢复为零差异。
 
 注：若只比较 `ba418c4:executor.go` 与 HEAD 全包，会出现 8 个“新增”名字；其中
 7 个（`CleanupOrphanedTemporaryTables`、`CleanupTemporaryTables`、`EventScheduler`、
 `RecoverOrphanedTransactions`、`SetEventScheduler`、`StartEventScheduler`、
 `StopEventScheduler`）在 `ba418c4` 时已存在于 `sql_event_runtime.go`、
 `temporary_table_compatibility.go`、`transaction_journal.go`，只是当时不在
-`executor.go`。全包对比后只剩 `SetReplicationControlForTesting` 一个真实新增。
+`executor.go`。全包对比并经收尾的非导出化处理后，真实新增为 0。
 
 ### 6.2 包级测试结果
 
