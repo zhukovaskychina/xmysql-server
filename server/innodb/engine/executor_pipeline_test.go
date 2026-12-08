@@ -16,32 +16,58 @@ func executorErrorCount(recorder *observabilitymetrics.RuntimeRecorder) int64 {
 	return total
 }
 
-// TestPipelineRecordsErrorMetricsOnEarlyReturn proves the statement lifecycle
-// still records a failed statement even when the query returns early.
+// pipelineErrorQuery reaches a handler that returns an error and sets
+// ctx.MetricError (the general-window handler). A plain missing-table SELECT is
+// handled by the structured select handler, which emits its own error result and
+// reports handled=true with a nil error, so it intentionally does not mark the
+// statement metric as failed.
+const pipelineErrorQuery = "select id, row_number() over (order by id) as rn from app.compat_missing_window"
+
+// TestPipelineRecordsErrorMetricsOnEarlyReturn drives ExecutionPipeline.Run
+// directly and proves the statement lifecycle still records a failed statement
+// even when dispatch returns an error.
 func TestPipelineRecordsErrorMetricsOnEarlyReturn(t *testing.T) {
 	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
-	before := executorErrorCount(executor.QueryExecutor.metricsRecorder)
+	queryExecutor := executor.QueryExecutor
+	before := executorErrorCount(queryExecutor.metricsRecorder)
 
-	got := <-executor.ExecuteQuery(nil, "select * from app.missing", "app")
-	require.Error(t, got.Err)
+	results := make(chan *Result, 8)
+	ctx := &ExecutionContext{Context: context.Background(), Results: results, Session: newTestMySQLSession()}
+	queryExecutor.executeQuery(ctx, ctx.Session, pipelineErrorQuery, "app", results)
 
-	after := executorErrorCount(executor.QueryExecutor.metricsRecorder)
+	emitted := make([]*Result, 0, 1)
+	for result := range results {
+		emitted = append(emitted, result)
+	}
+	require.Len(t, emitted, 1)
+	require.Error(t, emitted[0].Err)
+
+	after := executorErrorCount(queryExecutor.metricsRecorder)
 	require.Greater(t, after, before, "early return must still record an error")
 }
 
-// TestPipelineClosesChannelAfterMetrics proves the public entry point closes the
-// result channel only after the statement metrics are visible.
+// TestPipelineClosesChannelAfterMetrics drives ExecutionPipeline.Run directly
+// and observes the channel close. Run registers close(results) first and the
+// metrics defer later, so by the time the close is observable the failed
+// statement must already be recorded.
 func TestPipelineClosesChannelAfterMetrics(t *testing.T) {
 	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
-	results := executor.ExecuteQuery(nil, "select * from app.missing", "app")
+	queryExecutor := executor.QueryExecutor
+	before := executorErrorCount(queryExecutor.metricsRecorder)
 
-	_, ok := <-results
-	require.True(t, ok)
-	_, open := <-results
-	require.False(t, open, "channel must be closed")
+	results := make(chan *Result, 8)
+	ctx := &ExecutionContext{Context: context.Background(), Results: results, Session: newTestMySQLSession()}
+	go queryExecutor.executeQuery(ctx, ctx.Session, pipelineErrorQuery, "app", results)
 
-	// Once the channel is closed, the metrics must already be visible.
-	require.Positive(t, executorErrorCount(executor.QueryExecutor.metricsRecorder))
+	for {
+		if _, open := <-results; !open {
+			break
+		}
+	}
+
+	// The channel is now observed closed; metrics must already be visible.
+	after := executorErrorCount(queryExecutor.metricsRecorder)
+	require.Greater(t, after, before, "metrics must be recorded before the channel closes")
 }
 
 // pipelineCleanupRecorderHandler is a terminal handler that registers a
@@ -90,7 +116,8 @@ func TestPipelineDrainsCleanupsBeforeClosingResults(t *testing.T) {
 
 // TestExecuteQueryFallsBackToPipelineForLiteralExecutor proves a literal
 // XMySQLExecutor (nil pipeline) still forwards through a freshly built
-// ExecutionPipeline instead of panicking.
+// ExecutionPipeline: it routes the statement to a handler and emits its result
+// instead of panicking.
 func TestExecuteQueryFallsBackToPipelineForLiteralExecutor(t *testing.T) {
 	executor := &XMySQLExecutor{}
 	results := make(chan *Result, 64)
@@ -100,6 +127,9 @@ func TestExecuteQueryFallsBackToPipelineForLiteralExecutor(t *testing.T) {
 		executor.executeQuery(ctx, nil, "select 1", "", results)
 	})
 
-	for range results {
+	emitted := make([]*Result, 0, 1)
+	for result := range results {
+		emitted = append(emitted, result)
 	}
+	require.NotEmpty(t, emitted, "the fallback pipeline must dispatch the statement")
 }
