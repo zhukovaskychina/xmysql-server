@@ -740,35 +740,11 @@ func (e *XMySQLExecutor) ensureTransactionCommitKey(session server.MySQLServerSe
 }
 
 func sessionTransactionActive(session server.MySQLServerSession) bool {
-	if session == nil {
-		return false
-	}
-	if inTxn, ok := session.GetParamByName("in_transaction").(bool); ok && inTxn {
-		return true
-	}
-	switch v := session.GetParamByName("autocommit").(type) {
-	case string:
-		return boolishToInt(v) == 0
-	case int64:
-		return v == 0
-	case int:
-		return v == 0
-	case bool:
-		return !v
-	default:
-		return false
-	}
+	return NewSessionTransactionState(session).Active()
 }
 
 func sessionAutocommitEnabled(session server.MySQLServerSession) bool {
-	if session == nil {
-		return false
-	}
-	raw := session.GetParamByName("autocommit")
-	if raw == nil {
-		return true
-	}
-	return sessionBoolValue(raw)
+	return NewSessionTransactionState(session).Autocommit()
 }
 
 // recordInnoDBNonLockingAutocommitReadOnlyCommit mirrors MySQL's
