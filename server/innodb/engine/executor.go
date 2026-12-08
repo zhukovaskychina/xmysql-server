@@ -58,6 +58,10 @@ type XMySQLExecutor struct {
 	serverStartedAt    time.Time                  // runtime start time used by status/observability views
 	ctx                *ExecutionContext          // 执行上下文
 	results            chan *Result               // 结果通道
+	// handlers is the statement handler chain introduced by the executor
+	// decomposition. executeQuery does not consult it yet; dispatch moves into
+	// the registry in a later task. Registration order is the only ordering.
+	handlers *HandlerRegistry
 
 	// 管理器组件 - 添加这些字段来访问各个管理器
 	optimizerManager            interface{} // 查询优化器管理器
