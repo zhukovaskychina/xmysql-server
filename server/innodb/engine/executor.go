@@ -8811,16 +8811,6 @@ func (e *XMySQLExecutor) RecordProtocolCommand(threadID int64, user, host, datab
 	e.metricsRecorder.RecordProtocolCommandWithSettings(threadID, user, host, database, statementType, status, latency, enabled, true, timed)
 }
 
-type performanceSchemaMutation struct {
-	kind, table, columns, values, assignments, where string
-}
-
-type performanceSchemaSetupPredicate struct {
-	operator string
-	values   []string
-	nullTest *bool
-}
-
 func (e *XMySQLExecutor) markServerStarted() {
 	if e != nil {
 		e.serverStartedAt = time.Now()
@@ -8869,37 +8859,6 @@ func nullableInformationSchemaBoolFlag(value *bool) interface{} {
 // length-encoded key/value bytes and preserves deterministic key order. When
 // the buffer can hold it, MySQL also exposes a _truncated attribute with the
 // number of source bytes not retained.
-
-type performanceSchemaFileInstance struct {
-	name      string
-	event     string
-	openCount int64
-	summary   *observabilitymetrics.FileSummaryRow
-}
-
-type performanceSchemaFileEventSummary struct {
-	instanceCount int64
-	countRead     int64
-	sumTimerRead  int64
-	bytesRead     int64
-	minTimerRead  int64
-	maxTimerRead  int64
-	countWrite    int64
-	sumTimerWrite int64
-	bytesWrite    int64
-	minTimerWrite int64
-	maxTimerWrite int64
-	countMisc     int64
-	sumTimerMisc  int64
-	minTimerMisc  int64
-	maxTimerMisc  int64
-}
-
-type performanceSchemaConnectionSummary struct {
-	user, host            string
-	current, total, hosts int64
-	maxControlled, maxAll int64
-}
 
 func evaluateMetadataPredicateForKnownValues(expr sqlparser.Expr, values map[string]interface{}) (bool, bool, error) {
 	switch node := expr.(type) {
@@ -8955,39 +8914,6 @@ func metadataLockThreadID(owner string) interface{} {
 		}
 	}
 	return nil
-}
-
-type performanceSchemaWaitSummary struct {
-	threadID int64
-	event    string
-	hasWait  bool
-	count    int64
-	sum      int64
-	min      int64
-	max      int64
-}
-
-type performanceSchemaTableLockWaitSummary struct {
-	objectType   string
-	objectSchema string
-	objectName   string
-	hasWait      bool
-	count        int64
-	sum          int64
-	min          int64
-	max          int64
-	readCount    int64
-	readSum      int64
-	readMin      int64
-	readMax      int64
-	writeCount   int64
-	writeSum     int64
-	writeMin     int64
-	writeMax     int64
-	miscCount    int64
-	miscSum      int64
-	miscMin      int64
-	miscMax      int64
 }
 
 func (e *XMySQLExecutor) executeShowProcesslist(ctx *ExecutionContext, session server.MySQLServerSession) {
