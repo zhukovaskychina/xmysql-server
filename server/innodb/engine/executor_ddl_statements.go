@@ -575,19 +575,15 @@ func (e *XMySQLExecutor) executeDDL(stmt *sqlparser.DDL, mysqlSession server.MyS
 		defer release()
 	}
 
+	if command := e.tableCommandFor(stmt); command != nil {
+		command.Execute(ctx, query, currentDB, results)
+		return
+	}
+
 	switch stmt.Action {
 	case "create":
 		logger.Debugf(" CREATE TABLE使用数据库: %s", currentDB)
 		e.executeCreateTableStatement(ctx, currentDB, stmt)
-	case "drop":
-		logger.Debugf("🗑️ DROP TABLE使用数据库: %s", currentDB)
-		e.executeDropTableStatement(ctx, currentDB, stmt, mysqlSession)
-	case "truncate":
-		logger.Debugf("TRUNCATE TABLE使用数据库: %s", currentDB)
-		e.executeTruncateTableStatement(ctx, currentDB, stmt)
-	case "alter":
-		logger.Debugf("ALTER TABLE使用数据库: %s", currentDB)
-		e.executeAlterTableStatement(ctx, currentDB, stmt, query)
 	default:
 		results <- &Result{
 			Err:        newExecutorErrorf("ddl-action", ExecutionErrorCodeValidation, currentDB, "", "", fmt.Errorf("unsupported DDL action: %s", stmt.Action), "unsupported DDL action"),
