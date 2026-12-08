@@ -2716,13 +2716,6 @@ func filterPerformanceSchemaSetupObjectRows(query string, columns []string, rows
 	return newInformationSchemaSelectResult("performance_schema.setup_objects", columns, filtered)
 }
 
-func (e *XMySQLExecutor) performanceSchemaConsumerEnabled(name string) bool {
-	e.performanceSchemaMu.RLock()
-	setting, ok := e.performanceSchemaConsumers[strings.ToLower(name)]
-	e.performanceSchemaMu.RUnlock()
-	return !ok || setting.Enabled
-}
-
 // PerformanceSchemaConsumerEnabled exposes a read-only consumer gate to the
 // protocol layer for command paths that own their result accounting, such as
 // COM_STMT_EXECUTE. The SQL executor remains the source of truth for setup
@@ -2805,22 +2798,6 @@ func (e *XMySQLExecutor) performanceSchemaThreadSettingForSession(session server
 	return setting
 }
 
-// performanceSchemaStatementSettingForSession applies the two global
-// Performance Schema consumer gates after the actor snapshot. The global gate
-// suppresses all instrumented threads; the thread gate suppresses foreground
-// and background thread instrumentation. Actor HISTORY remains independent so
-// callers can still distinguish collection from historical retention.
-func (e *XMySQLExecutor) performanceSchemaStatementSettingForSession(session server.MySQLServerSession) performanceSchemaActorSetting {
-	setting := e.performanceSchemaActorSettingForSession(session)
-	threadSetting := e.performanceSchemaThreadSettingForSession(session)
-	setting.Enabled = setting.Enabled && threadSetting.Enabled
-	setting.History = setting.History && threadSetting.History
-	if !e.performanceSchemaInstrumentationConsumersEnabled() {
-		setting.Enabled = false
-	}
-	return setting
-}
-
 func (e *XMySQLExecutor) performanceSchemaInstrumentationConsumersEnabled() bool {
 	if e == nil {
 		return true
@@ -2838,38 +2815,6 @@ func (e *XMySQLExecutor) performanceSchemaErrorInstrumentEnabled() bool {
 	}
 	enabled, _ := e.performanceSchemaInstrumentSetting("error")
 	return enabled
-}
-
-func (e *XMySQLExecutor) performanceSchemaMemoryInstrumentEnabled() bool {
-	if e == nil {
-		return true
-	}
-	if !e.performanceSchemaInstrumentationConsumersEnabled() {
-		return false
-	}
-	enabled, _ := e.performanceSchemaInstrumentSetting("memory/sql/THD::main_mem_root")
-	return enabled
-}
-
-func (e *XMySQLExecutor) performanceSchemaInstrumentSetting(name string) (bool, bool) {
-	if !e.performanceSchemaInstrumentClassLoaded(name) {
-		return false, false
-	}
-	e.performanceSchemaMu.RLock()
-	setting, ok := e.performanceSchemaInstruments[strings.ToLower(name)]
-	if !ok {
-		for configuredName, configuredSetting := range e.performanceSchemaInstruments {
-			if strings.EqualFold(configuredName, name) {
-				setting, ok = configuredSetting, true
-				break
-			}
-		}
-	}
-	e.performanceSchemaMu.RUnlock()
-	if !ok {
-		return true, true
-	}
-	return setting.Enabled, setting.Timed
 }
 
 func (e *XMySQLExecutor) performanceSchemaObservedWait(event string, wait time.Duration) (bool, time.Duration) {

@@ -63,6 +63,11 @@ type XMySQLExecutor struct {
 	// pipeline owns the per-statement lifecycle (metrics, rewrites, dispatch,
 	// cleanups, channel close) that used to be inlined in executeQuery.
 	pipeline *ExecutionPipeline
+	// observability owns statement-observability lifecycle helpers (active
+	// statements, error-code accounting, Performance Schema gates). The
+	// pipeline routes through it; XMySQLExecutor keeps facades for existing
+	// callers.
+	observability *ObservabilityService
 
 	// 管理器组件 - 添加这些字段来访问各个管理器
 	optimizerManager            interface{} // 查询优化器管理器
@@ -316,9 +321,48 @@ func NewXMySQLExecutor(infosSchemaManager metadata.InfoSchemaManager, conf *conf
 		xaSuspended:                                        make(map[string]*xaSuspendedTransaction),
 	}
 	executor.replication = &defaultReplicationControl{executor: executor, state: &executor.replicationControlState}
+	executor.observability = NewObservabilityService(executor)
 	executor.handlers = NewHandlerRegistry(allStatementHandlers(executor)...)
 	executor.pipeline = NewExecutionPipeline(executor.handlers, executor)
 	return executor
+}
+
+// observabilityService returns the executor's observability service. Literal
+// fixtures that bypass the constructor get an uncached service so lazy callers
+// never mutate shared state; a nil executor yields an empty service whose
+// methods retain their historical nil-receiver behavior.
+func (e *XMySQLExecutor) observabilityService() *ObservabilityService {
+	if e == nil {
+		return &ObservabilityService{}
+	}
+	if e.observability == nil {
+		return NewObservabilityService(e)
+	}
+	return e.observability
+}
+
+func (e *XMySQLExecutor) beginActiveStatement(session server.MySQLServerSession, query, database string) func() {
+	return e.observabilityService().beginActiveStatement(session, query, database)
+}
+
+func (e *XMySQLExecutor) recordQueryErrorCode(database, code string) {
+	e.observabilityService().recordQueryErrorCode(database, code)
+}
+
+func (e *XMySQLExecutor) performanceSchemaConsumerEnabled(name string) bool {
+	return e.observabilityService().performanceSchemaConsumerEnabled(name)
+}
+
+func (e *XMySQLExecutor) performanceSchemaStatementSettingForSession(session server.MySQLServerSession) performanceSchemaActorSetting {
+	return e.observabilityService().performanceSchemaStatementSettingForSession(session)
+}
+
+func (e *XMySQLExecutor) performanceSchemaMemoryInstrumentEnabled() bool {
+	return e.observabilityService().performanceSchemaMemoryInstrumentEnabled()
+}
+
+func (e *XMySQLExecutor) performanceSchemaInstrumentSetting(name string) (bool, bool) {
+	return e.observabilityService().performanceSchemaInstrumentSetting(name)
 }
 
 func newExecutorErrorf(stage string, code ExecutionErrorCode, schema, table, sql string, err error, message string, args ...interface{}) error {

@@ -37,7 +37,7 @@ func (p *ExecutionPipeline) Run(ctx *ExecutionContext, mysqlSession server.MySQL
 	// completed. Callers that range until channel close must be able to observe
 	// the matching metrics and statement-history records immediately afterward.
 	defer close(results)
-	defer p.executor.beginActiveStatement(mysqlSession, query, databaseName)()
+	defer p.executor.observabilityService().beginActiveStatement(mysqlSession, query, databaseName)()
 	if ctx != nil && ctx.Session == nil {
 		ctx.Session = mysqlSession
 	}
@@ -48,7 +48,7 @@ func (p *ExecutionPipeline) Run(ctx *ExecutionContext, mysqlSession server.MySQL
 		if mysqlSession != nil {
 			threadID = int64(sessionConnectionID(mysqlSession))
 		}
-		if p.executor.performanceSchemaMemoryInstrumentEnabled() {
+		if p.executor.observabilityService().performanceSchemaMemoryInstrumentEnabled() {
 			user := sessionStringParam(mysqlSession, "user")
 			host := sessionStringParam(mysqlSession, "host")
 			p.executor.metricsRecorder.BeginStatementMemory(threadID)
@@ -67,7 +67,7 @@ func (p *ExecutionPipeline) Run(ctx *ExecutionContext, mysqlSession server.MySQL
 			}
 			if ctx != nil && ctx.statementMetricsDeferred {
 				if metricStatus == "error" && !ctx.errorMetricsDeferred {
-					p.executor.recordQueryErrorCode(databaseName, string(ExecutionErrorCodeUnknown))
+					p.executor.observabilityService().recordQueryErrorCode(databaseName, string(ExecutionErrorCodeUnknown))
 				}
 				return
 			}
@@ -76,9 +76,9 @@ func (p *ExecutionPipeline) Run(ctx *ExecutionContext, mysqlSession server.MySQL
 				user, _ = mysqlSession.GetParamByName("user").(string)
 				host, _ = mysqlSession.GetParamByName("host").(string)
 			}
-			actorSetting := p.executor.performanceSchemaStatementSettingForSession(mysqlSession)
-			instrumentEnabled, instrumentTimed := p.executor.performanceSchemaInstrumentSetting(performanceSchemaStatementEventName(statementType))
-			stageInstrumented, stageTimed := p.executor.performanceSchemaInstrumentSetting("stage/sql/execute")
+			actorSetting := p.executor.observabilityService().performanceSchemaStatementSettingForSession(mysqlSession)
+			instrumentEnabled, instrumentTimed := p.executor.observabilityService().performanceSchemaInstrumentSetting(performanceSchemaStatementEventName(statementType))
+			stageInstrumented, stageTimed := p.executor.observabilityService().performanceSchemaInstrumentSetting("stage/sql/execute")
 			actorSetting.Enabled = actorSetting.Enabled && instrumentEnabled
 			stageInstrumented = stageInstrumented && actorSetting.Enabled
 			p.executor.metricsRecorder.RecordStatementWithThreadIDAndIdentityAndAccountingWithRowsExaminedAndScanAndIndexUsageAndSortRowsAndScanAndRangeAndJoinWithTimerAndCPU(
@@ -86,11 +86,11 @@ func (p *ExecutionPipeline) Run(ctx *ExecutionContext, mysqlSession server.MySQL
 				ctx.statementRowsAffected.Load(), ctx.statementRowsSent.Load(), ctx.statementRowsExamined.Load(), ctx.statementSelectScan.Load(), ctx.statementSelectRange.Load(), ctx.statementSelectFullJoin.Load(), ctx.statementSelectFullRangeJoin.Load(), ctx.statementSelectRangeCheck.Load(), ctx.statementNoIndexUsed.Load(), ctx.statementNoGoodIndexUsed.Load(), ctx.statementSortRows.Load(), ctx.statementSortScan.Load(), ctx.statementSortRange.Load(), ctx.statementWarnings.Load(), ctx.statementCPUTime.Load(), ctx.statementCPUTimeCaptured.Load(), actorSetting.Enabled, actorSetting.History, instrumentTimed, stageInstrumented, stageTimed,
 			)
 			if metricStatus == "error" && (ctx == nil || !ctx.errorMetricsDeferred) {
-				p.executor.recordQueryErrorCode(databaseName, string(ExecutionErrorCodeUnknown))
+				p.executor.observabilityService().recordQueryErrorCode(databaseName, string(ExecutionErrorCodeUnknown))
 			}
 		}()
 	}
-	if p.executor.metricsRecorder != nil && ctx != nil && p.executor.performanceSchemaConsumerEnabled("events_statements_cpu") {
+	if p.executor.metricsRecorder != nil && ctx != nil && p.executor.observabilityService().performanceSchemaConsumerEnabled("events_statements_cpu") {
 		runtime.LockOSThread()
 		cpuStart, cpuSupported := observabilitymetrics.CurrentThreadCPUTimeNanos()
 		defer func() {

@@ -13,46 +13,6 @@ import (
 	observabilitymetrics "github.com/zhukovaskychina/xmysql-server/server/observability/metrics"
 )
 
-func (e *XMySQLExecutor) beginActiveStatement(session server.MySQLServerSession, query, database string) func() {
-	if e == nil || session == nil {
-		return func() {}
-	}
-	token := e.activeStatementSequence.Add(1)
-	statementType := metricStatementType(query)
-	if command, ok := session.GetParamByName("performance_schema_statement_event_name").(string); ok && strings.TrimSpace(command) != "" {
-		statementType = command
-	}
-	actorSetting := e.performanceSchemaStatementSettingForSession(session)
-	instrumentEnabled, instrumentTimed := e.performanceSchemaInstrumentSetting(performanceSchemaStatementEventName(statementType))
-	event := activeStatement{
-		token: token,
-		event: observabilitymetrics.StatementEvent{
-			Time:          time.Now(),
-			ThreadID:      int64(sessionConnectionID(session)),
-			Schema:        database,
-			SQL:           strings.TrimSpace(query),
-			StatementType: statementType,
-			Status:        "running",
-			Instrumented:  actorSetting.Enabled && instrumentEnabled,
-			History:       actorSetting.History,
-			Timed:         instrumentTimed,
-		},
-	}
-	e.activeStatementMu.Lock()
-	if e.activeStatements == nil {
-		e.activeStatements = make(map[server.MySQLServerSession]activeStatement)
-	}
-	e.activeStatements[session] = event
-	e.activeStatementMu.Unlock()
-	return func() {
-		e.activeStatementMu.Lock()
-		if current, ok := e.activeStatements[session]; ok && current.token == token {
-			delete(e.activeStatements, session)
-		}
-		e.activeStatementMu.Unlock()
-	}
-}
-
 func (e *XMySQLExecutor) activeStatementEvents() []observabilitymetrics.StatementEvent {
 	if e == nil {
 		return nil
@@ -191,16 +151,6 @@ func (e *XMySQLExecutor) recordQueryErrorHandledForSession(session server.MySQLS
 		host, _ = session.GetParamByName("host").(string)
 	}
 	e.metricsRecorder.RecordQueryErrorHandledWithIdentity(code, threadID, user, host)
-}
-
-func (e *XMySQLExecutor) recordQueryErrorCode(database, code string) {
-	if e == nil || e.metricsRecorder == nil || !e.performanceSchemaErrorInstrumentEnabled() {
-		return
-	}
-	if code == "" {
-		code = string(ExecutionErrorCodeUnknown)
-	}
-	e.metricsRecorder.RecordQueryError(database, "execution", code)
 }
 
 func (e *XMySQLExecutor) recordStatementMetrics(ctx *ExecutionContext, mysqlSession server.MySQLServerSession, query, databaseName, status string, latency time.Duration) {
