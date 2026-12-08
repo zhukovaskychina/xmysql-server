@@ -32,10 +32,18 @@ type ExecutionContext struct {
 	DatabaseName string
 
 	RawQuery string
+	// ResultType is the result type the compatibility handler chain uses when
+	// it emits an error for the current statement. Consuming handlers also set
+	// it to the type of result they emitted.
+	ResultType string
 	// Parsed is the immutable parse result for RawQuery when the statement
 	// has entered the staged execution-parser path. Child statements use their
 	// own context and never overwrite the parent result.
 	Parsed *sqlparser.ParsedStatement
+	// cleanups holds statement-scoped release functions (for example table and
+	// global read locks) acquired by the handler chain. executeQuery drains
+	// them at function return, after later defers have run.
+	cleanups []func()
 
 	Session              server.MySQLServerSession
 	Warnings             []Warning
@@ -93,6 +101,27 @@ type ExecutionContext struct {
 	statementParseError   bool
 	statementMetricStatus string
 	statementIndexNames   []string
+}
+
+// AddCleanup registers a statement-scoped release function. Cleanups run in
+// reverse registration order (LIFO) from RunCleanups at statement return.
+func (ctx *ExecutionContext) AddCleanup(f func()) {
+	if ctx == nil || f == nil {
+		return
+	}
+	ctx.cleanups = append(ctx.cleanups, f)
+}
+
+// RunCleanups runs all registered cleanup functions in LIFO order and clears
+// the slice. Releasing an already drained context is a safe no-op.
+func (ctx *ExecutionContext) RunCleanups() {
+	if ctx == nil {
+		return
+	}
+	for i := len(ctx.cleanups) - 1; i >= 0; i-- {
+		ctx.cleanups[i]()
+	}
+	ctx.cleanups = nil
 }
 
 func (ctx *ExecutionContext) recordIndexAccessPath(path string) {

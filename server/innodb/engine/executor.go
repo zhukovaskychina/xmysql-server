@@ -315,6 +315,7 @@ func NewXMySQLExecutor(infosSchemaManager metadata.InfoSchemaManager, conf *conf
 		xaSuspended:                                        make(map[string]*xaSuspendedTransaction),
 	}
 	executor.replication = &defaultReplicationControl{executor: executor, state: &executor.replicationControlState}
+	executor.handlers = NewHandlerRegistry(defaultStatementHandlers(executor)...)
 	return executor
 }
 
@@ -820,126 +821,25 @@ func (e *XMySQLExecutor) executeQuery(ctx *ExecutionContext, mysqlSession server
 			ctx.RawQuery = rewritten
 		}
 	}
-	if handled, err := e.executeRawJSONValueCompatibility(ctx, query, databaseName); handled {
-		if err != nil {
-			results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		}
-		return
+	// Compatibility handlers acquire statement-scoped locks inside the chain,
+	// so the releases must run at function return, after later defers (registered
+	// below) have completed. Do not defer unlock inside a handler.
+	handlers := e.handlers
+	if handlers == nil {
+		// Executors built as literals bypass the constructor (mostly tests); keep
+		// their behavior identical to constructed executors.
+		handlers = NewHandlerRegistry(defaultStatementHandlers(e)...)
 	}
-	if handled, err := e.executeRawTemporaryTableCompatibility(ctx, query, databaseName); handled {
-		if err != nil {
-			results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL, Message: err.Error()}
-		}
-		return
-	}
-	if handled, err := e.executeTablespaceCompatibility(ctx, query); handled {
-		if err != nil {
-			results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL, Message: err.Error()}
-		}
-		return
-	}
-	if handled, err := e.executeHandlerCompatibility(ctx, mysqlSession, query, databaseName, results); handled {
-		if err != nil {
-			results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		}
-		return
-	}
-	if rewritten := e.rewriteTemporaryTableReferences(mysqlSession, query); rewritten != query {
-		query = rewritten
-		ctx.RawQuery = rewritten
-	}
-	if rewritten, err := rewriteExtractDateFunctions(query); err != nil {
-		metricStatus = "error"
-		results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		return
-	} else if rewritten != query {
-		query = rewritten
-		ctx.RawQuery = rewritten
-	}
-	if rewritten, err := e.rewriteNestedCTESubqueries(query); err != nil {
-		metricStatus = "error"
-		results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		return
-	} else if rewritten != "" {
-		query = rewritten
-		ctx.RawQuery = rewritten
-	}
-	if unlock, err := e.acquireStatementTableLocks(ctx, mysqlSession, query, databaseName); err != nil {
-		metricStatus = "error"
-		results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		return
-	} else {
-		defer unlock()
-	}
-	globalUnlock, globalErr := e.acquireGlobalReadLockForStatement(ctx.Context, mysqlSession, query)
-	if globalErr != nil {
-		metricStatus = "error"
-		results <- &Result{Err: globalErr, ResultType: common.RESULT_TYPE_QUERY, Message: globalErr.Error()}
-		return
-	}
-	defer globalUnlock()
-	if err := validateCTEQuerySyntax(query); err != nil {
-		metricStatus = "error"
-		results <- &Result{Err: newExecutorErrorf("cte-parse", ExecutionErrorCodeValidation, databaseName, "", query, err, "invalid CTE statement"), ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		return
-	}
-	if shouldClearSessionWarnings(query) {
-		clearSessionWarnings(mysqlSession)
-	}
-	if e.executeUserVariableAssignment(ctx, query, mysqlSession) {
-		return
-	}
-	if ctx != nil && ctx.Parsed != nil {
-		if prepared, ok := ctx.Parsed.AST.(*sqlparser.PreparedStatement); ok {
-			if handled, err := e.executeParsedPreparedStatement(ctx, mysqlSession, prepared, databaseName, results); handled {
-				if err != nil {
-					metricStatus = "error"
-					results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-				}
-				return
-			}
-		}
-		if component, ok := ctx.Parsed.AST.(*sqlparser.ComponentStatement); ok {
-			if handled, err := e.executeParsedComponentLifecycle(ctx, mysqlSession, component); handled {
-				if err != nil {
-					metricStatus = "error"
-					results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-				}
-				return
-			}
-		}
-		if admin, ok := ctx.Parsed.AST.(*sqlparser.AdminStatement); ok {
-			if handled, err := e.executeParsedReplicationAdmin(admin); handled {
-				if err != nil {
-					metricStatus = "error"
-					results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-				} else {
-					results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Message: "statement executed successfully"}
-				}
-				return
-			}
-		}
-	}
-	if handled, err := e.executeSQLPreparedStatementCompatibility(ctx, mysqlSession, query, databaseName, results); handled {
+	defer ctx.RunCleanups()
+	if handled, err := handlers.Dispatch(ctx, query, databaseName, results); handled {
 		if err != nil {
 			metricStatus = "error"
-			results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
+			results <- &Result{Err: err, ResultType: ctx.ResultType, Message: err.Error()}
 		}
 		return
 	}
-
-	if cmd, name, ok := normalizedTransactionCommand(query); ok {
-		e.executeTransactionCommand(ctx, cmd, name, mysqlSession)
-		return
-	}
-	if handled, err := e.executeXACompatibility(ctx, mysqlSession, query); handled {
-		if err != nil {
-			metricStatus = "error"
-			results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		} else if !isXARecoverQuery(query) {
-			results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Message: "XA statement executed successfully"}
-		}
-		return
+	if ctx.RawQuery != query {
+		query = ctx.RawQuery
 	}
 	if ctx != nil && ctx.Parsed != nil {
 		if admin, ok := ctx.Parsed.AST.(*sqlparser.AdminStatement); ok {

@@ -81,9 +81,5 @@ func (r *HandlerRegistry) Dispatch(ctx *ExecutionContext, query, databaseName st
 	return false, nil
 }
 
-// defaultStatementHandlers returns the production handler chain in dispatch
-// order. It is intentionally empty until the executeQuery migration fills it;
-// this scaffold must not change any execution path yet.
-func defaultStatementHandlers() []StatementHandler {
-	return nil
-}
+// defaultStatementHandlers is defined in executor_handlers_compat_chain.go,
+// where the migrated compatibility handlers live.
