@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -74,12 +73,12 @@ func (e *XMySQLExecutor) executeRawAlterCompatibility(ctx *ExecutionContext, que
 			return true, fmt.Errorf("ALTER TABLE requires a database and table name")
 		}
 		frmPath := filepath.Join(e.getDataDir(), targetDB, targetTable+".frm")
-		tableInfo, err := readTableMetadataMap(frmPath)
+		tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 		if err != nil {
 			return true, err
 		}
 		tableInfo["table_comment"] = option.Value
-		return true, writeTableMetadataMapAtomic(frmPath, tableInfo)
+		return true, e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 	}
 	if table, option, ok := parseAlterOptionAST(q); ok && (strings.EqualFold(option.Name, "charset") || strings.EqualFold(option.Name, "character") || strings.EqualFold(option.Name, "convert")) {
 		targetDB, targetTable := table.Qualifier.String(), table.Name.String()
@@ -112,7 +111,7 @@ func (e *XMySQLExecutor) executeRawAlterCompatibility(ctx *ExecutionContext, que
 			targetDB = currentDB
 		}
 		frmPath := filepath.Join(e.getDataDir(), targetDB, targetTable+".frm")
-		tableInfo, err := readTableMetadataMap(frmPath)
+		tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 		if err != nil {
 			return true, err
 		}
@@ -201,7 +200,7 @@ func (e *XMySQLExecutor) executeRawAlterCompatibility(ctx *ExecutionContext, que
 
 func (e *XMySQLExecutor) persistAlterTableCharacterOptions(databaseName, tableName, charset, collation, rawOptions string) error {
 	frmPath := filepath.Join(e.getDataDir(), databaseName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -220,12 +219,12 @@ func (e *XMySQLExecutor) persistAlterTableCharacterOptions(databaseName, tableNa
 	}
 	options["raw_options"] = strings.TrimSpace(rawOptions)
 	tableInfo["options"] = options
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 func (e *XMySQLExecutor) persistAlterTableRowFormat(databaseName, tableName, rowFormat string) error {
 	frmPath := filepath.Join(e.getDataDir(), databaseName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -246,7 +245,7 @@ func (e *XMySQLExecutor) persistAlterTableRowFormat(databaseName, tableName, row
 	}
 	options["raw_options"] = strings.TrimSpace(rawOptions)
 	tableInfo["options"] = options
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 // executeCompoundAlterCompatibility covers ALTER TABLE statements that mix
@@ -279,7 +278,7 @@ func (e *XMySQLExecutor) executeCompoundAlterCompatibility(ctx *ExecutionContext
 		return true, fmt.Errorf("no database selected")
 	}
 	frmPath := filepath.Join(e.getDataDir(), targetDB, targetTable+".frm")
-	original, err := os.ReadFile(frmPath)
+	original, err := e.metadataRepo().ReadFile(frmPath)
 	if err != nil {
 		return true, err
 	}
@@ -301,11 +300,11 @@ func (e *XMySQLExecutor) executeCompoundAlterCompatibility(ctx *ExecutionContext
 			}
 		}
 		if partErr != nil {
-			_ = writeMetadataFileAtomic(frmPath, original)
+			_ = e.metadataRepo().WriteFileAtomic(frmPath, original)
 			return true, partErr
 		}
 		if !handled {
-			_ = writeMetadataFileAtomic(frmPath, original)
+			_ = e.metadataRepo().WriteFileAtomic(frmPath, original)
 			return true, fmt.Errorf("unsupported ALTER TABLE operation %q", part)
 		}
 	}
@@ -357,7 +356,7 @@ func (e *XMySQLExecutor) alterPrimaryKeyMetadata(dbName, tableName string, colum
 		return fmt.Errorf("no database selected")
 	}
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -457,7 +456,7 @@ func (e *XMySQLExecutor) alterPrimaryKeyMetadata(dbName, tableName string, colum
 	}
 	tableInfo["columns"] = metadataColumns
 	tableInfo["indexes"] = indexes
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 func (e *XMySQLExecutor) alterForeignKeyMetadata(dbName, tableName, name string, columns []string, refSchema string, refTable string, refColumns []string, tail string, add, foreignKeyChecksEnabled bool) error {
@@ -465,7 +464,7 @@ func (e *XMySQLExecutor) alterForeignKeyMetadata(dbName, tableName, name string,
 		return fmt.Errorf("no database selected")
 	}
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -509,7 +508,7 @@ func (e *XMySQLExecutor) alterForeignKeyMetadata(dbName, tableName, name string,
 				return fmt.Errorf("column '%s' does not exist", requested)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(e.getDataDir(), refSchema, refTable+".frm")); err != nil {
+		if _, err := e.metadataFileSystem().Stat(filepath.Join(e.getDataDir(), refSchema, refTable+".frm")); err != nil {
 			return fmt.Errorf("referenced table '%s' does not exist", refTable)
 		}
 		if err := e.validateReferencedForeignKeyIndex(refSchema, refTable, refColumns); err != nil {
@@ -604,7 +603,7 @@ func (e *XMySQLExecutor) alterForeignKeyMetadata(dbName, tableName, name string,
 		tableInfo["indexes"] = indexes
 	}
 	tableInfo["foreign_keys"] = foreignKeys
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 // validateReferencedForeignKeyIndex enforces the InnoDB requirement that the
@@ -729,7 +728,7 @@ func (e *XMySQLExecutor) foreignKeyConstraintNameExists(schemaName, currentTable
 	if e == nil || strings.TrimSpace(schemaName) == "" || strings.TrimSpace(name) == "" || strings.EqualFold(strings.TrimSpace(name), "<nil>") {
 		return false, nil
 	}
-	entries, err := os.ReadDir(filepath.Join(e.getDataDir(), schemaName))
+	entries, err := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), schemaName))
 	if err != nil {
 		return false, err
 	}
@@ -737,7 +736,7 @@ func (e *XMySQLExecutor) foreignKeyConstraintNameExists(schemaName, currentTable
 		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".frm") || strings.EqualFold(strings.TrimSuffix(entry.Name(), ".frm"), currentTable) {
 			continue
 		}
-		info, err := readTableMetadataMap(filepath.Join(e.getDataDir(), schemaName, entry.Name()))
+		info, err := e.metadataRepo().ReadTableMetadata(filepath.Join(e.getDataDir(), schemaName, entry.Name()))
 		if err != nil {
 			return false, err
 		}
@@ -922,7 +921,7 @@ func (e *XMySQLExecutor) alterCheckMetadata(dbName, tableName, name, expression 
 		return fmt.Errorf("no database selected")
 	}
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -975,7 +974,7 @@ func (e *XMySQLExecutor) alterCheckMetadata(dbName, tableName, name, expression 
 	tableInfo["checks"] = checks
 	tableInfo["check_names"] = names
 	tableInfo["check_enforced"] = enforcedByName
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 func (e *XMySQLExecutor) validateExistingRowsAgainstCheck(dbName, tableName, name, expression string) error {
@@ -1014,7 +1013,7 @@ func (e *XMySQLExecutor) alterCheckEnforcement(dbName, tableName, name string, e
 		return fmt.Errorf("no database selected")
 	}
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -1041,7 +1040,7 @@ func (e *XMySQLExecutor) alterCheckEnforcement(dbName, tableName, name string, e
 	}
 	enforcedByName[key] = enforced
 	tableInfo["check_enforced"] = enforcedByName
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 func (e *XMySQLExecutor) alterColumnDefaultMetadata(dbName, tableName, columnName, defaultValue string, setDefault bool) error {
@@ -1049,7 +1048,7 @@ func (e *XMySQLExecutor) alterColumnDefaultMetadata(dbName, tableName, columnNam
 		return fmt.Errorf("no database selected")
 	}
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -1072,7 +1071,7 @@ func (e *XMySQLExecutor) alterColumnDefaultMetadata(dbName, tableName, columnNam
 		return fmt.Errorf("column '%s' does not exist", columnName)
 	}
 	tableInfo["columns"] = columns
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 func (e *XMySQLExecutor) renameAlterColumnMetadata(dbName, tableName, oldName, newName string) error {
@@ -1080,7 +1079,7 @@ func (e *XMySQLExecutor) renameAlterColumnMetadata(dbName, tableName, oldName, n
 		return fmt.Errorf("no database selected")
 	}
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -1098,11 +1097,11 @@ func (e *XMySQLExecutor) renameAlterColumnMetadata(dbName, tableName, oldName, n
 	if err := renameColumnReferences(tableInfo, oldName, newName); err != nil {
 		return err
 	}
-	if err := renameReferencedForeignKeyColumns(e.getDataDir(), dbName, tableName, oldName, newName); err != nil {
+	if err := e.renameReferencedForeignKeyColumns(dbName, tableName, oldName, newName); err != nil {
 		return err
 	}
 	tableInfo["columns"] = columns
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 func (e *XMySQLExecutor) replaceAlterColumnMetadata(dbName, tableName, oldName, newName, definition string) error {
@@ -1110,7 +1109,7 @@ func (e *XMySQLExecutor) replaceAlterColumnMetadata(dbName, tableName, oldName, 
 		return fmt.Errorf("no database selected")
 	}
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	tableInfo, err := readTableMetadataMap(frmPath)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(frmPath)
 	if err != nil {
 		return err
 	}
@@ -1173,12 +1172,12 @@ func (e *XMySQLExecutor) replaceAlterColumnMetadata(dbName, tableName, oldName, 
 		if err := renameColumnReferences(tableInfo, oldName, newName); err != nil {
 			return err
 		}
-		if err := renameReferencedForeignKeyColumns(e.getDataDir(), dbName, tableName, oldName, newName); err != nil {
+		if err := e.renameReferencedForeignKeyColumns(dbName, tableName, oldName, newName); err != nil {
 			return err
 		}
 	}
 	tableInfo["columns"] = columns
-	return writeTableMetadataMapAtomic(frmPath, tableInfo)
+	return e.metadataRepo().WriteTableMetadataAtomic(frmPath, tableInfo)
 }
 
 func renameColumnReferences(tableInfo map[string]interface{}, oldName, newName string) error {
@@ -1259,8 +1258,9 @@ func foreignKeyReferencesParent(foreignKey map[string]interface{}, childDB, pare
 	return strings.EqualFold(refDB, parentDB)
 }
 
-func renameReferencedForeignKeyColumns(dataDir, dbName, tableName, oldName, newName string) error {
-	schemas, err := os.ReadDir(dataDir)
+func (e *XMySQLExecutor) renameReferencedForeignKeyColumns(dbName, tableName, oldName, newName string) error {
+	dataDir := e.getDataDir()
+	schemas, err := e.metadataFileSystem().ReadDir(dataDir)
 	if err != nil {
 		return fmt.Errorf("read data directory metadata failed: %v", err)
 	}
@@ -1269,7 +1269,7 @@ func renameReferencedForeignKeyColumns(dataDir, dbName, tableName, oldName, newN
 			continue
 		}
 		childDB := schemaEntry.Name()
-		entries, readErr := os.ReadDir(filepath.Join(dataDir, childDB))
+		entries, readErr := e.metadataFileSystem().ReadDir(filepath.Join(dataDir, childDB))
 		if readErr != nil {
 			return readErr
 		}
@@ -1278,7 +1278,7 @@ func renameReferencedForeignKeyColumns(dataDir, dbName, tableName, oldName, newN
 				continue
 			}
 			path := filepath.Join(dataDir, childDB, entry.Name())
-			foreignTable, readErr := readTableMetadataMap(path)
+			foreignTable, readErr := e.metadataRepo().ReadTableMetadata(path)
 			if readErr != nil {
 				return readErr
 			}
@@ -1300,7 +1300,7 @@ func renameReferencedForeignKeyColumns(dataDir, dbName, tableName, oldName, newN
 			}
 			if changed {
 				foreignTable["foreign_keys"] = foreignKeys
-				if writeErr := writeTableMetadataMapAtomic(path, foreignTable); writeErr != nil {
+				if writeErr := e.metadataRepo().WriteTableMetadataAtomic(path, foreignTable); writeErr != nil {
 					return writeErr
 				}
 			}
@@ -1309,8 +1309,9 @@ func renameReferencedForeignKeyColumns(dataDir, dbName, tableName, oldName, newN
 	return nil
 }
 
-func renameReferencedForeignKeyTable(dataDir, oldDB, oldTable, newDB, newTable string) error {
-	schemas, err := os.ReadDir(dataDir)
+func (e *XMySQLExecutor) renameReferencedForeignKeyTable(oldDB, oldTable, newDB, newTable string) error {
+	dataDir := e.getDataDir()
+	schemas, err := e.metadataFileSystem().ReadDir(dataDir)
 	if err != nil {
 		return fmt.Errorf("read data directory metadata failed: %v", err)
 	}
@@ -1319,7 +1320,7 @@ func renameReferencedForeignKeyTable(dataDir, oldDB, oldTable, newDB, newTable s
 			continue
 		}
 		childDB := schemaEntry.Name()
-		entries, readErr := os.ReadDir(filepath.Join(dataDir, childDB))
+		entries, readErr := e.metadataFileSystem().ReadDir(filepath.Join(dataDir, childDB))
 		if readErr != nil {
 			return readErr
 		}
@@ -1328,7 +1329,7 @@ func renameReferencedForeignKeyTable(dataDir, oldDB, oldTable, newDB, newTable s
 				continue
 			}
 			path := filepath.Join(dataDir, childDB, entry.Name())
-			childTable, readErr := readTableMetadataMap(path)
+			childTable, readErr := e.metadataRepo().ReadTableMetadata(path)
 			if readErr != nil {
 				return readErr
 			}
@@ -1348,7 +1349,7 @@ func renameReferencedForeignKeyTable(dataDir, oldDB, oldTable, newDB, newTable s
 			}
 			if changed {
 				childTable["foreign_keys"] = foreignKeys
-				if writeErr := writeTableMetadataMapAtomic(path, childTable); writeErr != nil {
+				if writeErr := e.metadataRepo().WriteTableMetadataAtomic(path, childTable); writeErr != nil {
 					return writeErr
 				}
 			}
@@ -1446,7 +1447,7 @@ func (e *XMySQLExecutor) validateReferencedForeignKeysAfterColumnDrop(dbName, ta
 	if e == nil {
 		return nil
 	}
-	schemas, err := os.ReadDir(e.getDataDir())
+	schemas, err := e.metadataFileSystem().ReadDir(e.getDataDir())
 	if err != nil {
 		return fmt.Errorf("read data directory metadata failed: %v", err)
 	}
@@ -1455,7 +1456,7 @@ func (e *XMySQLExecutor) validateReferencedForeignKeysAfterColumnDrop(dbName, ta
 			continue
 		}
 		childDB := schemaEntry.Name()
-		entries, readErr := os.ReadDir(filepath.Join(e.getDataDir(), childDB))
+		entries, readErr := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), childDB))
 		if readErr != nil {
 			return readErr
 		}
@@ -1464,7 +1465,7 @@ func (e *XMySQLExecutor) validateReferencedForeignKeysAfterColumnDrop(dbName, ta
 				continue
 			}
 			foreignTableName := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
-			foreignTable, readErr := readTableMetadataMap(filepath.Join(e.getDataDir(), childDB, entry.Name()))
+			foreignTable, readErr := e.metadataRepo().ReadTableMetadata(filepath.Join(e.getDataDir(), childDB, entry.Name()))
 			if readErr != nil {
 				return readErr
 			}
@@ -1490,7 +1491,7 @@ func (e *XMySQLExecutor) validateForeignKeyDependenciesBeforeTableDrop(dbName, t
 	if e == nil {
 		return nil
 	}
-	schemas, err := os.ReadDir(e.getDataDir())
+	schemas, err := e.metadataFileSystem().ReadDir(e.getDataDir())
 	if err != nil {
 		return fmt.Errorf("read data directory metadata failed: %v", err)
 	}
@@ -1499,7 +1500,7 @@ func (e *XMySQLExecutor) validateForeignKeyDependenciesBeforeTableDrop(dbName, t
 			continue
 		}
 		childDB := schemaEntry.Name()
-		entries, readErr := os.ReadDir(filepath.Join(e.getDataDir(), childDB))
+		entries, readErr := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), childDB))
 		if readErr != nil {
 			return readErr
 		}
@@ -1511,7 +1512,7 @@ func (e *XMySQLExecutor) validateForeignKeyDependenciesBeforeTableDrop(dbName, t
 			if strings.EqualFold(childDB, dbName) && strings.EqualFold(foreignTableName, tableName) {
 				continue
 			}
-			foreignTable, readErr := readTableMetadataMap(filepath.Join(e.getDataDir(), childDB, entry.Name()))
+			foreignTable, readErr := e.metadataRepo().ReadTableMetadata(filepath.Join(e.getDataDir(), childDB, entry.Name()))
 			if readErr != nil {
 				return readErr
 			}
@@ -1531,7 +1532,7 @@ func (e *XMySQLExecutor) validateForeignKeyDependenciesBeforeTableTruncate(dbNam
 	if e == nil {
 		return nil
 	}
-	schemas, err := os.ReadDir(e.getDataDir())
+	schemas, err := e.metadataFileSystem().ReadDir(e.getDataDir())
 	if err != nil {
 		return fmt.Errorf("read data directory metadata failed: %v", err)
 	}
@@ -1540,7 +1541,7 @@ func (e *XMySQLExecutor) validateForeignKeyDependenciesBeforeTableTruncate(dbNam
 			continue
 		}
 		childDB := schemaEntry.Name()
-		entries, readErr := os.ReadDir(filepath.Join(e.getDataDir(), childDB))
+		entries, readErr := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), childDB))
 		if readErr != nil {
 			return readErr
 		}
@@ -1549,7 +1550,7 @@ func (e *XMySQLExecutor) validateForeignKeyDependenciesBeforeTableTruncate(dbNam
 				continue
 			}
 			foreignTableName := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
-			foreignTable, readErr := readTableMetadataMap(filepath.Join(e.getDataDir(), childDB, entry.Name()))
+			foreignTable, readErr := e.metadataRepo().ReadTableMetadata(filepath.Join(e.getDataDir(), childDB, entry.Name()))
 			if readErr != nil {
 				return readErr
 			}
@@ -1581,7 +1582,7 @@ func (e *XMySQLExecutor) validateReferencedForeignKeyIndexDrop(dbName, tableName
 	if len(targetColumns) == 0 {
 		return nil
 	}
-	schemas, err := os.ReadDir(e.getDataDir())
+	schemas, err := e.metadataFileSystem().ReadDir(e.getDataDir())
 	if err != nil {
 		return fmt.Errorf("read data directory metadata failed: %v", err)
 	}
@@ -1590,7 +1591,7 @@ func (e *XMySQLExecutor) validateReferencedForeignKeyIndexDrop(dbName, tableName
 			continue
 		}
 		childDB := schemaEntry.Name()
-		entries, readErr := os.ReadDir(filepath.Join(e.getDataDir(), childDB))
+		entries, readErr := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), childDB))
 		if readErr != nil {
 			return readErr
 		}
@@ -1599,7 +1600,7 @@ func (e *XMySQLExecutor) validateReferencedForeignKeyIndexDrop(dbName, tableName
 				continue
 			}
 			foreignTableName := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
-			foreignTable, readErr := readTableMetadataMap(filepath.Join(e.getDataDir(), childDB, entry.Name()))
+			foreignTable, readErr := e.metadataRepo().ReadTableMetadata(filepath.Join(e.getDataDir(), childDB, entry.Name()))
 			if readErr != nil {
 				return readErr
 			}

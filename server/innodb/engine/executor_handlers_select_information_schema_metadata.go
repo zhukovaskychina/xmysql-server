@@ -9,7 +9,6 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/manager"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/metadata"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -81,12 +80,12 @@ func (e *XMySQLExecutor) executeInformationSchemaViewsSelect(query string, sessi
 	columns := requestedInformationSchemaColumns(query, defaults)
 	filters := informationSchemaMetadataFilters(query)
 	rows := make([][]interface{}, 0)
-	entries, _ := os.ReadDir(e.getDataDir())
+	entries, _ := e.metadataFileSystem().ReadDir(e.getDataDir())
 	for _, schemaEntry := range entries {
 		if !schemaEntry.IsDir() || !metadataPatternMatches(schemaEntry.Name(), filters["table_schema"]) {
 			continue
 		}
-		viewEntries, _ := os.ReadDir(filepath.Join(e.getDataDir(), schemaEntry.Name()))
+		viewEntries, _ := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), schemaEntry.Name()))
 		for _, viewEntry := range viewEntries {
 			if viewEntry.IsDir() || !strings.HasSuffix(viewEntry.Name(), ".view.json") {
 				continue
@@ -99,7 +98,7 @@ func (e *XMySQLExecutor) executeInformationSchemaViewsSelect(query string, sessi
 				// INFORMATION_SCHEMA hides view definitions without SHOW VIEW.
 				continue
 			}
-			raw, err := os.ReadFile(filepath.Join(e.getDataDir(), schemaEntry.Name(), viewEntry.Name()))
+			raw, err := e.metadataRepo().ReadFile(filepath.Join(e.getDataDir(), schemaEntry.Name(), viewEntry.Name()))
 			if err != nil {
 				continue
 			}
@@ -239,7 +238,7 @@ func (e *XMySQLExecutor) checkViewDefinerPrivilege(ctx *ExecutionContext, path s
 	if host == "" {
 		host = "localhost"
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -626,7 +625,7 @@ type frmMetadataColumn struct {
 
 func (e *XMySQLExecutor) scanFrmTables() []frmMetadataTable {
 	dataDir := e.getDataDir()
-	entries, err := os.ReadDir(dataDir)
+	entries, err := e.metadataFileSystem().ReadDir(dataDir)
 	if err != nil {
 		return nil
 	}
@@ -637,7 +636,7 @@ func (e *XMySQLExecutor) scanFrmTables() []frmMetadataTable {
 			continue
 		}
 		schemaName := entry.Name()
-		tableEntries, err := os.ReadDir(filepath.Join(dataDir, schemaName))
+		tableEntries, err := e.metadataFileSystem().ReadDir(filepath.Join(dataDir, schemaName))
 		if err != nil {
 			continue
 		}
@@ -647,25 +646,25 @@ func (e *XMySQLExecutor) scanFrmTables() []frmMetadataTable {
 			}
 			tableName := strings.TrimSuffix(tableEntry.Name(), ".frm")
 			frmPath := filepath.Join(dataDir, schemaName, tableEntry.Name())
-			charset, collation := readFrmMetadataCharacterSet(frmPath)
+			charset, collation := e.readFrmMetadataCharacterSet(frmPath)
 			tables = append(tables, frmMetadataTable{
 				schemaName:       schemaName,
 				tableName:        tableName,
-				columns:          readFrmMetadataColumns(frmPath),
-				indexes:          readFrmMetadataIndexes(frmPath),
+				columns:          e.readFrmMetadataColumns(frmPath),
+				indexes:          e.readFrmMetadataIndexes(frmPath),
 				charset:          charset,
 				collation:        collation,
-				createdAt:        readFrmMetadataCreatedAt(frmPath),
-				rowFormat:        readFrmMetadataRowFormat(frmPath),
-				totalRowVersions: readFrmMetadataTotalRowVersions(frmPath),
+				createdAt:        e.readFrmMetadataCreatedAt(frmPath),
+				rowFormat:        e.readFrmMetadataRowFormat(frmPath),
+				totalRowVersions: e.readFrmMetadataTotalRowVersions(frmPath),
 			})
 		}
 	}
 	return tables
 }
 
-func readFrmMetadataCharacterSet(path string) (string, string) {
-	raw, err := os.ReadFile(path)
+func (e *XMySQLExecutor) readFrmMetadataCharacterSet(path string) (string, string) {
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return "", ""
 	}
@@ -678,8 +677,8 @@ func readFrmMetadataCharacterSet(path string) (string, string) {
 	return persistedString(tableInfo.Options["charset"]), persistedString(tableInfo.Options["collation"])
 }
 
-func readFrmMetadataRowFormat(path string) string {
-	raw, err := os.ReadFile(path)
+func (e *XMySQLExecutor) readFrmMetadataRowFormat(path string) string {
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return ""
 	}
@@ -692,8 +691,8 @@ func readFrmMetadataRowFormat(path string) string {
 	return persistedString(tableInfo.Options["row_format"])
 }
 
-func readFrmMetadataCreatedAt(path string) string {
-	raw, err := os.ReadFile(path)
+func (e *XMySQLExecutor) readFrmMetadataCreatedAt(path string) string {
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return ""
 	}
@@ -713,8 +712,8 @@ func readFrmMetadataCreatedAt(path string) string {
 	return createdAt.Format("2006-01-02 15:04:05")
 }
 
-func readFrmMetadataTotalRowVersions(path string) int {
-	raw, err := os.ReadFile(path)
+func (e *XMySQLExecutor) readFrmMetadataTotalRowVersions(path string) int {
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return 0
 	}
@@ -733,7 +732,7 @@ func readFrmMetadataTotalRowVersions(path string) int {
 
 func (e *XMySQLExecutor) scanViewTables(session server.MySQLServerSession) []frmMetadataTable {
 	dataDir := e.getDataDir()
-	entries, err := os.ReadDir(dataDir)
+	entries, err := e.metadataFileSystem().ReadDir(dataDir)
 	if err != nil {
 		return nil
 	}
@@ -743,7 +742,7 @@ func (e *XMySQLExecutor) scanViewTables(session server.MySQLServerSession) []frm
 		if !schemaEntry.IsDir() {
 			continue
 		}
-		viewEntries, err := os.ReadDir(filepath.Join(dataDir, schemaEntry.Name()))
+		viewEntries, err := e.metadataFileSystem().ReadDir(filepath.Join(dataDir, schemaEntry.Name()))
 		if err != nil {
 			continue
 		}
@@ -777,7 +776,7 @@ func (e *XMySQLExecutor) scanViewTables(session server.MySQLServerSession) []frm
 }
 
 func (e *XMySQLExecutor) viewColumnMetadata(schemaName, viewName string) ([]*metadata.ColumnMeta, error) {
-	raw, err := os.ReadFile(filepath.Join(e.getDataDir(), schemaName, viewName+".view.json"))
+	raw, err := e.metadataRepo().ReadFile(filepath.Join(e.getDataDir(), schemaName, viewName+".view.json"))
 	if err != nil {
 		return nil, fmt.Errorf("view '%s.%s' does not exist: %w", schemaName, viewName, err)
 	}
@@ -895,7 +894,7 @@ func viewSourceColumns(e *XMySQLExecutor, schemaName string, stmt *sqlparser.Sel
 		return nil
 	}
 	sourceCharset, sourceCollation := sourceMeta.Charset, sourceMeta.Collation
-	if persistedCharset, persistedCollation := readFrmMetadataCharacterSet(filepath.Join(e.getDataDir(), sourceSchema, sourceName+".frm")); persistedCharset != "" {
+	if persistedCharset, persistedCollation := e.readFrmMetadataCharacterSet(filepath.Join(e.getDataDir(), sourceSchema, sourceName+".frm")); persistedCharset != "" {
 		sourceCharset = persistedCharset
 		if persistedCollation != "" {
 			sourceCollation = persistedCollation
@@ -1046,8 +1045,8 @@ func (e *XMySQLExecutor) validateViewTableExpr(ctx *ExecutionContext, schemaName
 	return nil
 }
 
-func readFrmMetadataColumns(path string) []frmMetadataColumn {
-	raw, err := os.ReadFile(path)
+func (e *XMySQLExecutor) readFrmMetadataColumns(path string) []frmMetadataColumn {
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -1106,8 +1105,8 @@ func readFrmMetadataColumns(path string) []frmMetadataColumn {
 	return columns
 }
 
-func readFrmMetadataIndexes(path string) []frmMetadataIndex {
-	raw, err := os.ReadFile(path)
+func (e *XMySQLExecutor) readFrmMetadataIndexes(path string) []frmMetadataIndex {
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return nil
 	}

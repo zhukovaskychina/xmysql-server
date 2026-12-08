@@ -9,7 +9,6 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/manager"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/metadata"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -1664,12 +1663,12 @@ func (e *XMySQLExecutor) executeInformationSchemaTablesSelect(query string, sess
 			rows = append(rows, projectInformationSchemaRow(columns, values))
 		}
 	}
-	schemaEntries, _ := os.ReadDir(e.getDataDir())
+	schemaEntries, _ := e.metadataFileSystem().ReadDir(e.getDataDir())
 	for _, schemaEntry := range schemaEntries {
 		if !schemaEntry.IsDir() || !metadataPatternMatches(schemaEntry.Name(), schemaPattern) {
 			continue
 		}
-		viewEntries, _ := os.ReadDir(filepath.Join(e.getDataDir(), schemaEntry.Name()))
+		viewEntries, _ := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), schemaEntry.Name()))
 		for _, viewEntry := range viewEntries {
 			if viewEntry.IsDir() || !strings.HasSuffix(strings.ToLower(viewEntry.Name()), ".view.json") {
 				continue
@@ -1778,7 +1777,7 @@ func (e *XMySQLExecutor) executeInformationSchemaSchemataSelect(query string, se
 	// exposes such schemas through INFORMATION_SCHEMA.SCHEMATA when the
 	// session has a matching global or schema privilege, so include persisted
 	// data-directory entries in addition to schemas discovered from .frm files.
-	if entries, err := os.ReadDir(e.getDataDir()); err == nil {
+	if entries, err := e.metadataFileSystem().ReadDir(e.getDataDir()); err == nil {
 		for _, entry := range entries {
 			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "_") {
 				continue

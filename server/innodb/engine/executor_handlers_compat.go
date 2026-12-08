@@ -1543,7 +1543,7 @@ func (e *XMySQLExecutor) executeViewDDL(ctx *ExecutionContext, query, databaseNa
 		present := make([]dropTableTarget, 0, len(targets))
 		for _, target := range targets {
 			path := filepath.Join(e.getDataDir(), target.databaseName, target.tableName+".view.json")
-			if _, statErr := os.Stat(path); statErr != nil {
+			if _, statErr := e.metadataFileSystem().Stat(path); statErr != nil {
 				if os.IsNotExist(statErr) && ifExists {
 					continue
 				}
@@ -1563,7 +1563,7 @@ func (e *XMySQLExecutor) executeViewDDL(ctx *ExecutionContext, query, databaseNa
 		}
 		for _, target := range present {
 			path := filepath.Join(e.getDataDir(), target.databaseName, target.tableName+".view.json")
-			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			if err := e.metadataFileSystem().Remove(path); err != nil && !os.IsNotExist(err) {
 				ctx.Results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL}
 				return true
 			}
@@ -1667,7 +1667,7 @@ func (e *XMySQLExecutor) executeViewDDL(ctx *ExecutionContext, query, databaseNa
 	dir := filepath.Join(e.getDataDir(), schemaName)
 	viewPath := filepath.Join(dir, viewName+".view.json")
 	if isAlter {
-		if _, err := os.Stat(viewPath); err != nil {
+		if _, err := e.metadataFileSystem().Stat(viewPath); err != nil {
 			if os.IsNotExist(err) {
 				err = fmt.Errorf("view '%s.%s' does not exist", schemaName, viewName)
 			}
@@ -1686,7 +1686,7 @@ func (e *XMySQLExecutor) executeViewDDL(ctx *ExecutionContext, query, databaseNa
 			ctx.Results <- &Result{Err: fmt.Errorf("table '%s.%s' already exists", schemaName, viewName), ResultType: common.RESULT_TYPE_DDL}
 			return true
 		}
-		if _, err := os.Stat(viewPath); err == nil && !isCreateOrReplace {
+		if _, err := e.metadataFileSystem().Stat(viewPath); err == nil && !isCreateOrReplace {
 			ctx.Results <- &Result{Err: fmt.Errorf("view '%s.%s' already exists", schemaName, viewName), ResultType: common.RESULT_TYPE_DDL}
 			return true
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -1694,7 +1694,7 @@ func (e *XMySQLExecutor) executeViewDDL(ctx *ExecutionContext, query, databaseNa
 			return true
 		}
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := e.metadataFileSystem().MkdirAll(dir, 0755); err != nil {
 		ctx.Results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL}
 		return true
 	}
@@ -1722,7 +1722,7 @@ func (e *XMySQLExecutor) executeViewDDL(ctx *ExecutionContext, query, databaseNa
 		ctx.Results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL}
 		return true
 	}
-	if err := writeMetadataFileAtomic(viewPath, data); err != nil {
+	if err := e.metadataRepo().WriteFileAtomic(viewPath, data); err != nil {
 		ctx.Results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL}
 		return true
 	}

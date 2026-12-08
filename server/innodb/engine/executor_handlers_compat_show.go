@@ -281,7 +281,7 @@ func (e *XMySQLExecutor) executeShowIndex(ctx *ExecutionContext, rawQuery string
 		return
 	}
 	frmPath := filepath.Join(e.getDataDir(), databaseName, physicalTableName+".frm")
-	raw, err := os.ReadFile(frmPath)
+	raw, err := e.metadataRepo().ReadFile(frmPath)
 	if err != nil {
 		ctx.Results <- &Result{Err: fmt.Errorf("read table metadata failed: %v", err), ResultType: common.RESULT_TYPE_QUERY}
 		return
@@ -343,7 +343,7 @@ func (e *XMySQLExecutor) tableIndexCardinalities(ctx *ExecutionContext, database
 		return result, err
 	}
 	frmPath := filepath.Join(e.getDataDir(), databaseName, tableName+".frm")
-	raw, err := os.ReadFile(frmPath)
+	raw, err := e.metadataRepo().ReadFile(frmPath)
 	if err != nil {
 		return result, err
 	}
@@ -512,7 +512,7 @@ func (e *XMySQLExecutor) executeShowDatabasesWithQuery(ctx *ExecutionContext, st
 	databases = append(databases, "information_schema", "mysql", "performance_schema", "sys")
 
 	// 读取用户数据库
-	if entries, err := os.ReadDir(dataDir); err == nil {
+	if entries, err := e.metadataFileSystem().ReadDir(dataDir); err == nil {
 		for _, entry := range entries {
 			if entry.IsDir() {
 				dbName := entry.Name()
@@ -915,7 +915,7 @@ func (e *XMySQLExecutor) executeShowTables(ctx *ExecutionContext, stmt *sqlparse
 	// 通过数据目录扫描实际表文件（.frm/.ibd），确保重启后可见
 	dataDir := e.getDataDir()
 	dbPath := filepath.Join(dataDir, currentDB)
-	entries, err := os.ReadDir(dbPath)
+	entries, err := e.metadataFileSystem().ReadDir(dbPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			ctx.Results <- &Result{
@@ -1078,7 +1078,7 @@ func (e *XMySQLExecutor) schemaMetadataVisibleToSession(session server.MySQLServ
 			return true
 		}
 	}
-	entries, _ := os.ReadDir(filepath.Join(e.getDataDir(), schema))
+	entries, _ := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), schema))
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".view.json") {
 			continue
@@ -1114,7 +1114,7 @@ func (e *XMySQLExecutor) schemaMetadataVisibleToSession(session server.MySQLServ
 }
 
 func (e *XMySQLExecutor) isViewMetadataTable(table frmMetadataTable) bool {
-	_, err := os.Stat(filepath.Join(e.getDataDir(), table.schemaName, table.tableName+".view.json"))
+	_, err := e.metadataFileSystem().Stat(filepath.Join(e.getDataDir(), table.schemaName, table.tableName+".view.json"))
 	return err == nil
 }
 
@@ -1166,7 +1166,7 @@ func (e *XMySQLExecutor) executeShowFullTablesRaw(ctx *ExecutionContext, session
 	visibleTables := tables[:0]
 	for _, table := range tables {
 		isView := false
-		if _, viewErr := os.Stat(filepath.Join(e.getDataDir(), currentDB, table+".view.json")); viewErr == nil {
+		if _, viewErr := e.metadataFileSystem().Stat(filepath.Join(e.getDataDir(), currentDB, table+".view.json")); viewErr == nil {
 			isView = true
 		}
 		if e.tableMetadataVisibleToSession(&ExecutionContext{Session: session}, currentDB, table, isView) {
@@ -1181,7 +1181,7 @@ func (e *XMySQLExecutor) executeShowFullTablesRaw(ctx *ExecutionContext, session
 			continue
 		}
 		tableType := "BASE TABLE"
-		if _, viewErr := os.Stat(filepath.Join(e.getDataDir(), currentDB, table+".view.json")); viewErr == nil {
+		if _, viewErr := e.metadataFileSystem().Stat(filepath.Join(e.getDataDir(), currentDB, table+".view.json")); viewErr == nil {
 			tableType = "VIEW"
 		}
 		rows = append(rows, []interface{}{table, tableType})
@@ -1200,7 +1200,7 @@ func (e *XMySQLExecutor) executeShowFullTablesRaw(ctx *ExecutionContext, session
 func (e *XMySQLExecutor) showTableNames(currentDB string) ([]string, error) {
 	dataDir := e.getDataDir()
 	dbPath := filepath.Join(dataDir, currentDB)
-	entries, err := os.ReadDir(dbPath)
+	entries, err := e.metadataFileSystem().ReadDir(dbPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("database '%s' does not exist", currentDB)
@@ -1231,7 +1231,7 @@ func (e *XMySQLExecutor) showTableNames(currentDB string) ([]string, error) {
 }
 
 func (e *XMySQLExecutor) hasViewFilesInDirectory(databaseName string) bool {
-	entries, err := os.ReadDir(filepath.Join(e.getDataDir(), databaseName))
+	entries, err := e.metadataFileSystem().ReadDir(filepath.Join(e.getDataDir(), databaseName))
 	if err != nil {
 		return false
 	}
@@ -1267,7 +1267,7 @@ func (e *XMySQLExecutor) executeShowFullColumns(ctx *ExecutionContext, query, da
 		}
 		defer releaseTableLock()
 	}
-	if _, viewErr := os.Stat(filepath.Join(e.getDataDir(), schemaName, tableName+".view.json")); viewErr == nil {
+	if _, viewErr := e.metadataFileSystem().Stat(filepath.Join(e.getDataDir(), schemaName, tableName+".view.json")); viewErr == nil {
 		columns, err := e.viewColumnMetadata(schemaName, tableName)
 		if err != nil {
 			ctx.Results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY}
@@ -1373,7 +1373,7 @@ func (e *XMySQLExecutor) executeShowColumns(ctx *ExecutionContext, stmt *sqlpars
 		defer releaseTableLock()
 	}
 	viewPath := filepath.Join(e.getDataDir(), schemaName, tableName+".view.json")
-	if _, viewErr := os.Stat(viewPath); viewErr == nil {
+	if _, viewErr := e.metadataFileSystem().Stat(viewPath); viewErr == nil {
 		if err := e.checkViewMetadataPrivilege(ctx, schemaName); err != nil {
 			ctx.Results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Data: map[string]interface{}{
 				"columns": []string{"Field", "Type", "Null", "Key", "Default", "Extra"}, "rows": [][]interface{}{},
@@ -1389,7 +1389,7 @@ func (e *XMySQLExecutor) executeShowColumns(ctx *ExecutionContext, stmt *sqlpars
 			return
 		}
 	}
-	if _, viewErr := os.Stat(filepath.Join(e.getDataDir(), schemaName, tableName+".view.json")); viewErr != nil && !os.IsNotExist(viewErr) {
+	if _, viewErr := e.metadataFileSystem().Stat(filepath.Join(e.getDataDir(), schemaName, tableName+".view.json")); viewErr != nil && !os.IsNotExist(viewErr) {
 		ctx.Results <- &Result{Err: viewErr, ResultType: "ERROR"}
 		return
 	}
@@ -1568,7 +1568,7 @@ func (e *XMySQLExecutor) resolveShowColumnsTarget(ctx *ExecutionContext, stmt *s
 }
 
 func (e *XMySQLExecutor) getShowColumnsTableMetadata(schemaName, tableName string) (*metadata.TableMeta, error) {
-	if _, viewErr := os.Stat(filepath.Join(e.getDataDir(), schemaName, tableName+".view.json")); viewErr == nil {
+	if _, viewErr := e.metadataFileSystem().Stat(filepath.Join(e.getDataDir(), schemaName, tableName+".view.json")); viewErr == nil {
 		columns, err := e.viewColumnMetadata(schemaName, tableName)
 		if err != nil {
 			return nil, err
@@ -1988,7 +1988,7 @@ func (e *XMySQLExecutor) executeShowCreateView(ctx *ExecutionContext, query, dat
 		ctx.Results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY}
 		return true
 	}
-	raw, err := os.ReadFile(filepath.Join(e.getDataDir(), schemaName, viewName+".view.json"))
+	raw, err := e.metadataRepo().ReadFile(filepath.Join(e.getDataDir(), schemaName, viewName+".view.json"))
 	if err != nil {
 		ctx.Results <- &Result{Err: fmt.Errorf("view '%s.%s' does not exist: %w", schemaName, viewName, err), ResultType: common.RESULT_TYPE_QUERY}
 		return true
@@ -2182,7 +2182,7 @@ func (e *XMySQLExecutor) readPersistedTableInfo(schemaName, tableName string) (*
 		return nil, fmt.Errorf("no database selected")
 	}
 	path := filepath.Join(e.getDataDir(), schemaName, tableName+".frm")
-	raw, err := os.ReadFile(path)
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("table '%s.%s' does not exist: %w", schemaName, tableName, err)
 	}

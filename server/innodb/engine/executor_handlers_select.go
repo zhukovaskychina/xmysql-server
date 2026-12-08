@@ -1716,7 +1716,7 @@ func (e *XMySQLExecutor) collectViewSourceTables(schemaName, viewName, definitio
 			if _, active := visitingViews[viewKey]; active {
 				return fmt.Errorf("view dependency cycle detected involving '%s.%s'", sourceSchema, sourceTable)
 			}
-			raw, err := os.ReadFile(filepath.Join(e.getDataDir(), sourceSchema, sourceTable+".view.json"))
+			raw, err := e.metadataRepo().ReadFile(filepath.Join(e.getDataDir(), sourceSchema, sourceTable+".view.json"))
 			if os.IsNotExist(err) {
 				continue
 			}
@@ -1760,7 +1760,7 @@ func (e *XMySQLExecutor) applyViewExecutionSecurity(session server.MySQLServerSe
 		return session, false, nil
 	}
 	path := filepath.Join(e.getDataDir(), schemaName, viewName+".view.json")
-	raw, err := os.ReadFile(path)
+	raw, err := e.metadataRepo().ReadFile(path)
 	if os.IsNotExist(err) {
 		return session, false, nil
 	}

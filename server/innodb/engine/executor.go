@@ -54,6 +54,8 @@ func jdbcTableCatIdentifierPresent(query string) bool {
 type XMySQLExecutor struct {
 	infosSchemaManager metadata.InfoSchemaManager // 信息模式管理器
 	conf               *conf.Cfg                  // 配置项
+	metadata           MetadataRepository         // metadata 内容读写
+	metadataFS         MetadataFS                 // metadata 目录/文件生命周期
 	serverStartedAt    time.Time                  // runtime start time used by status/observability views
 	ctx                *ExecutionContext          // 执行上下文
 	results            chan *Result               // 结果通道
@@ -294,6 +296,8 @@ func NewXMySQLExecutor(infosSchemaManager metadata.InfoSchemaManager, conf *conf
 	return &XMySQLExecutor{
 		infosSchemaManager:                                 infosSchemaManager,
 		conf:                                               conf,
+		metadata:                                           NewFileMetadataRepository(executorDataDir(conf)),
+		metadataFS:                                         NewFileMetadataFS(),
 		serverStartedAt:                                    serverStartedAt,
 		metricsRecorder:                                    observabilitymetrics.DefaultRuntimeRecorder(),
 		eventScheduler:                                     NewEventScheduler(false),
@@ -1712,13 +1716,8 @@ func (e *XMySQLExecutor) SetLockManager(lockManager *manager.LockManager) {
 }
 
 func (e *XMySQLExecutor) getDataDir() string {
-	if e != nil && e.conf != nil {
-		if e.conf.DataDir != "" {
-			return e.conf.DataDir
-		}
-		if e.conf.InnodbDataDir != "" {
-			return e.conf.InnodbDataDir
-		}
+	if e == nil {
+		return "data"
 	}
-	return "data"
+	return executorDataDir(e.conf)
 }

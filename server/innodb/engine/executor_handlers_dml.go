@@ -563,7 +563,7 @@ func (e *XMySQLExecutor) invalidateTableStatistics(schemaName, tableName string)
 		return
 	}
 	statsPath := tableStatisticsSidecarPath(e.getDataDir(), schemaName, tableName)
-	if err := os.Remove(statsPath); err != nil && !os.IsNotExist(err) {
+	if err := e.metadataFileSystem().Remove(statsPath); err != nil && !os.IsNotExist(err) {
 		logger.Warnf("remove invalidated table statistics sidecar for %s.%s failed: %v", schemaName, tableName, err)
 	}
 	invalidatedThroughTableManager := false
@@ -585,7 +585,7 @@ func (e *XMySQLExecutor) invalidateTableStatistics(schemaName, tableName string)
 		}
 	}
 	path := filepath.Join(e.getDataDir(), schemaName, tableName+".frm")
-	raw, err := os.ReadFile(path)
+	raw, err := e.metadataRepo().ReadFile(path)
 	if err != nil {
 		return
 	}
@@ -603,7 +603,7 @@ func (e *XMySQLExecutor) invalidateTableStatistics(schemaName, tableName string)
 		logger.Warnf("marshal invalidated table metadata for %s.%s failed: %v", schemaName, tableName, err)
 		return
 	}
-	if err := writeMetadataFileAtomic(path, updated); err != nil {
+	if err := e.metadataRepo().WriteFileAtomic(path, updated); err != nil {
 		logger.Warnf("persist invalidated table metadata for %s.%s failed: %v", schemaName, tableName, err)
 	}
 }

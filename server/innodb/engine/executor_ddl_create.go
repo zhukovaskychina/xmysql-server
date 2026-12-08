@@ -11,7 +11,6 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/manager"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/metadata"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
-	"io/ioutil"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -86,7 +85,7 @@ func (e *XMySQLExecutor) createDatabaseImpl(dbName, charset, collation string, i
 	dbPath := filepath.Join(dataDir, dbName)
 
 	// 4. 检查数据库是否已存在
-	if _, err := os.Stat(dbPath); err == nil {
+	if _, err := e.metadataFileSystem().Stat(dbPath); err == nil {
 		if ifNotExists {
 			logger.Debugf("Database '%s' already exists, skipping creation due to IF NOT EXISTS", dbName)
 			return nil
@@ -105,7 +104,7 @@ func (e *XMySQLExecutor) createDatabaseImpl(dbName, charset, collation string, i
 	}
 
 	// 5. 创建数据库目录
-	if err := os.MkdirAll(dbPath, 0755); err != nil {
+	if err := e.metadataFileSystem().MkdirAll(dbPath, 0755); err != nil {
 		return NewExecutionErrorWithCause(
 			"engine",
 			"create-database",
@@ -120,9 +119,9 @@ func (e *XMySQLExecutor) createDatabaseImpl(dbName, charset, collation string, i
 	}
 
 	// 6. 创建数据库元数据文件 (db.opt)
-	if err := createDatabaseMetadataFile(dbPath, charset, collation); err != nil {
+	if err := e.createDatabaseMetadataFile(dbPath, charset, collation); err != nil {
 		// 回滚：删除已创建的目录
-		os.RemoveAll(dbPath)
+		e.metadataFileSystem().RemoveAll(dbPath)
 		return NewExecutionErrorWithCause(
 			"engine",
 			"create-database",
@@ -194,12 +193,12 @@ func validateDatabaseName(name string) error {
 }
 
 // createDatabaseMetadataFile 创建数据库元数据文件
-func createDatabaseMetadataFile(dbPath, charset, collation string) error {
+func (e *XMySQLExecutor) createDatabaseMetadataFile(dbPath, charset, collation string) error {
 	// 创建 db.opt 文件 (MySQL兼容格式)
 	dbOptPath := filepath.Join(dbPath, "db.opt")
 	dbOptContent := fmt.Sprintf("default-character-set=%s\ndefault-collation=%s\n", charset, collation)
 
-	if err := ioutil.WriteFile(dbOptPath, []byte(dbOptContent), 0644); err != nil {
+	if err := e.metadataRepo().WriteFile(dbOptPath, []byte(dbOptContent)); err != nil {
 		return NewExecutionErrorWithCause(
 			"engine",
 			"create-database-metadata-file",
@@ -513,7 +512,7 @@ func (e *XMySQLExecutor) validateCreateTableForeignKeys(databaseName string, stm
 		if refTable == "" || refTable == "<nil>" {
 			return fmt.Errorf("cannot add foreign key '%s': referenced table is empty", name)
 		}
-		if _, err := os.Stat(filepath.Join(e.getDataDir(), refSchema, refTable+".frm")); err != nil {
+		if _, err := e.metadataFileSystem().Stat(filepath.Join(e.getDataDir(), refSchema, refTable+".frm")); err != nil {
 			if strings.EqualFold(refSchema, databaseName) && strings.EqualFold(refTable, stmt.NewName.Name.String()) {
 				if err := e.validateSelfReferentialForeignKey(stmt, childTableInfo, foreignKey); err != nil {
 					return fmt.Errorf("cannot add foreign key '%s': %w", name, err)
@@ -604,7 +603,7 @@ func (e *XMySQLExecutor) initializeCreateTableAutoIncrement(schemaName, tableNam
 	if err != nil || requested == 0 {
 		return fmt.Errorf("invalid AUTO_INCREMENT value %q", requestedText)
 	}
-	tableInfo, err := readTableMetadataMap(filepath.Join(e.getDataDir(), schemaName, tableName+".frm"))
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(filepath.Join(e.getDataDir(), schemaName, tableName+".frm"))
 	if err != nil {
 		return err
 	}
@@ -772,7 +771,7 @@ func persistTableStorageIdentityIfPresent(dataDir string, info *manager.TableSto
 		return nil
 	}
 	path := filepath.Join(dataDir, info.SchemaName, info.TableName+".frm")
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+	if _, err := NewFileMetadataFS().Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	return persistTableStorageIdentity(dataDir, info)
@@ -853,7 +852,8 @@ func persistTableStorageIdentity(dataDir string, info *manager.TableStorageInfo)
 		return nil
 	}
 	path := filepath.Join(dataDir, info.SchemaName, info.TableName+".frm")
-	raw, err := os.ReadFile(path)
+	repo := NewFileMetadataRepository(dataDir)
+	raw, err := repo.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read table metadata: %w", err)
 	}
@@ -871,7 +871,7 @@ func persistTableStorageIdentity(dataDir string, info *manager.TableStorageInfo)
 	if err != nil {
 		return fmt.Errorf("encode table metadata: %w", err)
 	}
-	if err := writeMetadataFileAtomic(path, encoded); err != nil {
+	if err := repo.WriteFileAtomic(path, encoded); err != nil {
 		return fmt.Errorf("write table metadata: %w", err)
 	}
 	return nil
@@ -1052,7 +1052,7 @@ func (e *XMySQLExecutor) dropDatabaseImpl(dbName string, ifExists bool) error {
 	// 2. 获取数据目录并检查数据库是否存在。
 	dataDir := e.getDataDir()
 	dbPath := filepath.Join(dataDir, dbName)
-	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+	if _, err := e.metadataFileSystem().Stat(dbPath); os.IsNotExist(err) {
 		if ifExists {
 			logger.Debugf("Database '%s' does not exist, skipping drop due to IF EXISTS", dbName)
 			return nil
@@ -1102,7 +1102,7 @@ func (e *XMySQLExecutor) dropDatabaseImpl(dbName string, ifExists bool) error {
 	}
 
 	// 3. 删除数据库目录
-	if err := os.RemoveAll(dbPath); err != nil {
+	if err := e.metadataFileSystem().RemoveAll(dbPath); err != nil {
 		return fmt.Errorf("failed to remove database directory '%s': %v", dbPath, err)
 	}
 
@@ -1143,14 +1143,14 @@ func (e *XMySQLExecutor) validateDatabaseExists(dbName string) error {
 	dbPath := filepath.Join(dataDir, dbName)
 
 	// 检查数据库目录是否存在
-	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+	if _, err := e.metadataFileSystem().Stat(dbPath); os.IsNotExist(err) {
 		// 若为“虚拟”用户库（在 SCHEMATA 中展示），首次使用时自动创建目录
 		if opt, ok := virtualUserDatabases[dbName]; ok {
-			if err := os.MkdirAll(dbPath, 0755); err != nil {
+			if err := e.metadataFileSystem().MkdirAll(dbPath, 0755); err != nil {
 				return fmt.Errorf("database '%s' does not exist", dbName)
 			}
-			if err := createDatabaseMetadataFile(dbPath, opt.charset, opt.collation); err != nil {
-				_ = os.RemoveAll(dbPath)
+			if err := e.createDatabaseMetadataFile(dbPath, opt.charset, opt.collation); err != nil {
+				_ = e.metadataFileSystem().RemoveAll(dbPath)
 				return fmt.Errorf("database '%s' does not exist", dbName)
 			}
 			logger.Infof("Auto-created database directory for '%s' (advertised in SCHEMATA)", dbName)
@@ -1173,10 +1173,10 @@ func (e *XMySQLExecutor) checkTableExists(dbName, tableName string) (bool, error
 	ibdPath := filepath.Join(dbPath, tableName+".ibd")
 
 	// 检查是否存在.frm文件或.ibd文件
-	if _, err := os.Stat(frmPath); err == nil {
+	if _, err := e.metadataFileSystem().Stat(frmPath); err == nil {
 		return true, nil
 	}
-	if _, err := os.Stat(ibdPath); err == nil {
+	if _, err := e.metadataFileSystem().Stat(ibdPath); err == nil {
 		return true, nil
 	}
 
@@ -1189,7 +1189,7 @@ func (e *XMySQLExecutor) checkTableOrViewExists(dbName, objectName string) (bool
 		return exists, err
 	}
 	viewPath := filepath.Join(e.getDataDir(), dbName, objectName+".view.json")
-	if _, err := os.Stat(viewPath); err == nil {
+	if _, err := e.metadataFileSystem().Stat(viewPath); err == nil {
 		return true, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err
@@ -1247,7 +1247,7 @@ func (e *XMySQLExecutor) dropTableImpl(dbName, tableName string) error {
 	spaceID := uint32(0)
 	if tableInfo != nil {
 		spaceID = tableInfo.SpaceID
-	} else if raw, readErr := os.ReadFile(filepath.Join(dataDir, dbName, tableName+".frm")); readErr == nil {
+	} else if raw, readErr := e.metadataRepo().ReadFile(filepath.Join(dataDir, dbName, tableName+".frm")); readErr == nil {
 		var definition map[string]interface{}
 		if json.Unmarshal(raw, &definition) == nil {
 			if value, ok := definition["storage_space_id"].(float64); ok && value > 0 {
@@ -1291,10 +1291,10 @@ func (e *XMySQLExecutor) dropTableImpl(dbName, tableName string) error {
 
 	var errors []string
 	for _, filePath := range filesToDelete {
-		if _, err := os.Stat(filePath); err == nil {
+		if _, err := e.metadataFileSystem().Stat(filePath); err == nil {
 			var removeErr error
 			for attempt := 0; attempt < 50; attempt++ {
-				removeErr = os.Remove(filePath)
+				removeErr = e.metadataFileSystem().Remove(filePath)
 				if removeErr == nil || os.IsNotExist(removeErr) {
 					break
 				}
@@ -1368,7 +1368,7 @@ func (e *XMySQLExecutor) createTableStructureFile(dbPath, tableName string, stmt
 	}
 
 	// 写入文件
-	if err := ioutil.WriteFile(frmPath, data, 0644); err != nil {
+	if err := e.metadataRepo().WriteFile(frmPath, data); err != nil {
 		return fmt.Errorf("failed to write .frm file: %v", err)
 	}
 

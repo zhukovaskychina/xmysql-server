@@ -271,7 +271,7 @@ func (e *XMySQLExecutor) renameTableMetadataAcrossSchemas(sourceDB, oldName, des
 		return nil
 	}
 	viewPath := filepath.Join(e.getDataDir(), sourceDB, oldName+".view.json")
-	if _, err := os.Stat(viewPath); err == nil {
+	if _, err := e.metadataFileSystem().Stat(viewPath); err == nil {
 		if !strings.EqualFold(sourceDB, destinationDB) {
 			return fmt.Errorf("RENAME TABLE cannot move view '%s.%s' across databases", sourceDB, oldName)
 		}
@@ -285,21 +285,21 @@ func (e *XMySQLExecutor) renameTableMetadataAcrossSchemas(sourceDB, oldName, des
 	newFrm := filepath.Join(destinationPath, newName+".frm")
 	oldIbd := filepath.Join(sourcePath, oldName+".ibd")
 	newIbd := filepath.Join(destinationPath, newName+".ibd")
-	if _, err := os.Stat(newFrm); err == nil {
+	if _, err := e.metadataFileSystem().Stat(newFrm); err == nil {
 		return fmt.Errorf("table '%s' already exists", newName)
 	}
-	if _, err := os.Stat(newIbd); err == nil {
+	if _, err := e.metadataFileSystem().Stat(newIbd); err == nil {
 		return fmt.Errorf("table '%s' already exists", newName)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("check destination table data file failed: %v", err)
 	}
 	oldIbdExists := false
-	if _, err := os.Stat(oldIbd); err == nil {
+	if _, err := e.metadataFileSystem().Stat(oldIbd); err == nil {
 		oldIbdExists = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("check source table data file failed: %v", err)
 	}
-	tableInfo, err := readTableMetadataMap(oldFrm)
+	tableInfo, err := e.metadataRepo().ReadTableMetadata(oldFrm)
 	if err != nil {
 		return err
 	}
@@ -313,16 +313,16 @@ func (e *XMySQLExecutor) renameTableMetadataAcrossSchemas(sourceDB, oldName, des
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(destinationPath, 0755); err != nil {
+	if err := e.metadataFileSystem().MkdirAll(destinationPath, 0755); err != nil {
 		return fmt.Errorf("create destination schema directory failed: %v", err)
 	}
 	// Write the new dictionary before removing the old one. If the rename
 	// fails, the original table remains available and the temp file is removed.
-	if err := writeMetadataFileAtomic(newFrm, data); err != nil {
+	if err := e.metadataRepo().WriteFileAtomic(newFrm, data); err != nil {
 		return fmt.Errorf("write renamed table metadata failed: %v", err)
 	}
-	if err := os.Remove(oldFrm); err != nil {
-		_ = os.Remove(newFrm)
+	if err := e.metadataFileSystem().Remove(oldFrm); err != nil {
+		_ = e.metadataFileSystem().Remove(newFrm)
 		return fmt.Errorf("remove old table metadata failed: %v", err)
 	}
 	ibdMoved := false
@@ -342,7 +342,7 @@ func (e *XMySQLExecutor) renameTableMetadataAcrossSchemas(sourceDB, oldName, des
 				return err
 			}
 		}
-		if err := os.Rename(oldIbd, newIbd); err != nil {
+		if err := e.metadataFileSystem().Rename(oldIbd, newIbd); err != nil {
 			return err
 		}
 		ibdMoved = true
@@ -355,11 +355,11 @@ func (e *XMySQLExecutor) renameTableMetadataAcrossSchemas(sourceDB, oldName, des
 				newTablespaceName := filepath.ToSlash(filepath.Join(destinationDB, newName))
 				_ = e.storageManager.RenameTablespace(newTablespaceName, oldTablespaceName)
 			} else {
-				_ = os.Rename(newIbd, oldIbd)
+				_ = e.metadataFileSystem().Rename(newIbd, oldIbd)
 			}
 		}
-		_ = os.Remove(newFrm)
-		_ = os.WriteFile(oldFrm, originalData, 0644)
+		_ = e.metadataFileSystem().Remove(newFrm)
+		_ = e.metadataRepo().WriteFile(oldFrm, originalData)
 	}
 	// The integrated mapping is a logical name map over the same space.
 	if e.tableStorageManager != nil {
@@ -449,7 +449,7 @@ func (e *XMySQLExecutor) renameTableMetadataAcrossSchemas(sourceDB, oldName, des
 			return fmt.Errorf("move table data file failed: %v", err)
 		}
 	}
-	if err := renameReferencedForeignKeyTable(e.getDataDir(), sourceDB, oldName, destinationDB, newName); err != nil {
+	if err := e.renameReferencedForeignKeyTable(sourceDB, oldName, destinationDB, newName); err != nil {
 		return fmt.Errorf("update foreign-key references after rename failed: %v", err)
 	}
 	if e.infosSchemaManager != nil {
@@ -483,12 +483,12 @@ func (e *XMySQLExecutor) renameTableMetadataAcrossSchemas(sourceDB, oldName, des
 func (e *XMySQLExecutor) renameViewDefinition(databaseName, oldName, newName string) error {
 	sourcePath := filepath.Join(e.getDataDir(), databaseName, oldName+".view.json")
 	targetPath := filepath.Join(e.getDataDir(), databaseName, newName+".view.json")
-	if _, err := os.Stat(targetPath); err == nil {
+	if _, err := e.metadataFileSystem().Stat(targetPath); err == nil {
 		return fmt.Errorf("table '%s' already exists", newName)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("check destination view definition failed: %v", err)
 	}
-	raw, err := os.ReadFile(sourcePath)
+	raw, err := e.metadataRepo().ReadFile(sourcePath)
 	if err != nil {
 		return fmt.Errorf("read view definition failed: %v", err)
 	}
@@ -502,11 +502,11 @@ func (e *XMySQLExecutor) renameViewDefinition(databaseName, oldName, newName str
 	if err != nil {
 		return fmt.Errorf("serialize renamed view definition failed: %v", err)
 	}
-	if err := writeMetadataFileAtomic(targetPath, data); err != nil {
+	if err := e.metadataRepo().WriteFileAtomic(targetPath, data); err != nil {
 		return fmt.Errorf("write renamed view definition failed: %v", err)
 	}
-	if err := os.Remove(sourcePath); err != nil {
-		_ = os.Remove(targetPath)
+	if err := e.metadataFileSystem().Remove(sourcePath); err != nil {
+		_ = e.metadataFileSystem().Remove(targetPath)
 		return fmt.Errorf("remove old view definition failed: %v", err)
 	}
 	return nil
@@ -701,7 +701,7 @@ func (e *XMySQLExecutor) alterTableIndexDDL(dbName, tableName, query string, for
 		return false, nil
 	}
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	raw, err := os.ReadFile(frmPath)
+	raw, err := e.metadataRepo().ReadFile(frmPath)
 	if err != nil {
 		return true, fmt.Errorf("read table metadata failed: %v", err)
 	}
@@ -819,7 +819,7 @@ func (e *XMySQLExecutor) alterTableIndexDDL(dbName, tableName, query string, for
 	if err != nil {
 		return true, fmt.Errorf("serialize table metadata failed: %v", err)
 	}
-	if err := writeMetadataFileAtomic(frmPath, out); err != nil {
+	if err := e.metadataRepo().WriteFileAtomic(frmPath, out); err != nil {
 		return true, fmt.Errorf("write table metadata failed: %v", err)
 	}
 	if err := e.refreshAlteredSecondaryIndexes(dbName, tableName); err != nil {
@@ -896,7 +896,7 @@ func (e *XMySQLExecutor) alterTableColumnDDL(dbName, tableName, query string, fo
 	}
 	if len(rename) == 3 {
 		frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-		raw, err := os.ReadFile(frmPath)
+		raw, err := e.metadataRepo().ReadFile(frmPath)
 		if err != nil {
 			return true, fmt.Errorf("read table metadata failed: %v", err)
 		}
@@ -935,22 +935,22 @@ func (e *XMySQLExecutor) alterTableColumnDDL(dbName, tableName, query string, fo
 		if err != nil {
 			return true, fmt.Errorf("serialize table metadata failed: %v", err)
 		}
-		if err := writeMetadataFileAtomic(frmPath, out); err != nil {
+		if err := e.metadataRepo().WriteFileAtomic(frmPath, out); err != nil {
 			return true, fmt.Errorf("write table metadata failed: %v", err)
 		}
 		if err := e.rewriteRowsAfterSchemaChange(dbName, tableName, oldMeta, map[string]string{rename[1]: rename[2]}); err != nil {
-			_ = writeMetadataFileAtomic(frmPath, raw)
+			_ = e.metadataRepo().WriteFileAtomic(frmPath, raw)
 			return true, err
 		}
 		if err := e.refreshAlteredSecondaryIndexes(dbName, tableName); err != nil {
-			_ = writeMetadataFileAtomic(frmPath, raw)
+			_ = e.metadataRepo().WriteFileAtomic(frmPath, raw)
 			return true, err
 		}
 		return true, nil
 	}
 	if defaultColumn != "" {
 		frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-		raw, err := os.ReadFile(frmPath)
+		raw, err := e.metadataRepo().ReadFile(frmPath)
 		if err != nil {
 			return true, fmt.Errorf("read table metadata failed: %v", err)
 		}
@@ -980,7 +980,7 @@ func (e *XMySQLExecutor) alterTableColumnDDL(dbName, tableName, query string, fo
 		if err != nil {
 			return true, fmt.Errorf("serialize table metadata failed: %v", err)
 		}
-		if err := writeMetadataFileAtomic(frmPath, out); err != nil {
+		if err := e.metadataRepo().WriteFileAtomic(frmPath, out); err != nil {
 			return true, fmt.Errorf("write table metadata failed: %v", err)
 		}
 		return true, nil
@@ -990,7 +990,7 @@ func (e *XMySQLExecutor) alterTableColumnDDL(dbName, tableName, query string, fo
 	}
 	columnName := drop[1]
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	raw, err := os.ReadFile(frmPath)
+	raw, err := e.metadataRepo().ReadFile(frmPath)
 	if err != nil {
 		return true, fmt.Errorf("read table metadata failed: %v", err)
 	}
@@ -1056,15 +1056,15 @@ func (e *XMySQLExecutor) alterTableColumnDDL(dbName, tableName, query string, fo
 	if err != nil {
 		return true, fmt.Errorf("serialize table metadata failed: %v", err)
 	}
-	if err := writeMetadataFileAtomic(frmPath, out); err != nil {
+	if err := e.metadataRepo().WriteFileAtomic(frmPath, out); err != nil {
 		return true, fmt.Errorf("write table metadata failed: %v", err)
 	}
 	if err := e.rewriteRowsAfterSchemaChange(dbName, tableName, oldMeta, nil); err != nil {
-		_ = writeMetadataFileAtomic(frmPath, raw)
+		_ = e.metadataRepo().WriteFileAtomic(frmPath, raw)
 		return true, err
 	}
 	if err := e.refreshAlteredSecondaryIndexes(dbName, tableName); err != nil {
-		_ = writeMetadataFileAtomic(frmPath, raw)
+		_ = e.metadataRepo().WriteFileAtomic(frmPath, raw)
 		return true, err
 	}
 	return true, nil
@@ -1072,7 +1072,7 @@ func (e *XMySQLExecutor) alterTableColumnDDL(dbName, tableName, query string, fo
 
 func (e *XMySQLExecutor) alterTableAddColumns(dbName, tableName string, cols []*sqlparser.ColumnDefinition) error {
 	frmPath := filepath.Join(e.getDataDir(), dbName, tableName+".frm")
-	raw, err := os.ReadFile(frmPath)
+	raw, err := e.metadataRepo().ReadFile(frmPath)
 	if err != nil {
 		return fmt.Errorf("read table metadata failed: %v", err)
 	}
@@ -1122,15 +1122,15 @@ func (e *XMySQLExecutor) alterTableAddColumns(dbName, tableName string, cols []*
 	if err != nil {
 		return fmt.Errorf("serialize table metadata failed: %v", err)
 	}
-	if err := writeMetadataFileAtomic(frmPath, out); err != nil {
+	if err := e.metadataRepo().WriteFileAtomic(frmPath, out); err != nil {
 		return fmt.Errorf("write table metadata failed: %v", err)
 	}
 	if err := e.rewriteRowsAfterSchemaChange(dbName, tableName, oldMeta, nil); err != nil {
-		_ = writeMetadataFileAtomic(frmPath, raw)
+		_ = e.metadataRepo().WriteFileAtomic(frmPath, raw)
 		return err
 	}
 	if err := e.refreshAlteredSecondaryIndexes(dbName, tableName); err != nil {
-		_ = writeMetadataFileAtomic(frmPath, raw)
+		_ = e.metadataRepo().WriteFileAtomic(frmPath, raw)
 		return err
 	}
 	return nil
