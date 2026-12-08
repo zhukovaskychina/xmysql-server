@@ -36,6 +36,11 @@ type ExecutionContext struct {
 	// it emits an error for the current statement. Consuming handlers also set
 	// it to the type of result they emitted.
 	ResultType string
+	// ResultMessage overrides the emitters' default Message on error results.
+	// It exists because some legacy steps emit Result{Err: wrappedError,
+	// Message: rawError.Error()}; an empty value means "use err.Error()".
+	// Task 10/11 emission sites must honor the same override.
+	ResultMessage string
 	// Parsed is the immutable parse result for RawQuery when the statement
 	// has entered the staged execution-parser path. Child statements use their
 	// own context and never overwrite the parent result.

@@ -43,40 +43,69 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 		executor = executors[0]
 	}
 	return []StatementHandler{
-		// 1. executeRawJSONValueCompatibility: emits its own result.
+		// 1. executeRawJSONValueCompatibility: emits its own result. Its error
+		// path emits directly so it is not recorded as a failed statement,
+		// matching the legacy inline branch.
 		&compatibilityHandler{
 			name:  "compat-raw-json-value",
 			phase: PhaseCompatibility,
-			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+			execute: func(ctx *ExecutionContext, query, databaseName string, results chan *Result) (bool, error) {
 				if ctx != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
 				}
-				return executor.executeRawJSONValueCompatibility(ctx, query, databaseName)
+				handled, err := executor.executeRawJSONValueCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
+				}
+				return true, nil
 			},
 		},
-		// 2. executeRawTemporaryTableCompatibility: emits its own result.
+		// 2. executeRawTemporaryTableCompatibility: emits its own result. Its
+		// error path emits directly so it is not recorded as a failed statement,
+		// matching the legacy inline branch.
 		&compatibilityHandler{
 			name:  "compat-temporary-table",
 			phase: PhaseCompatibility,
-			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+			execute: func(ctx *ExecutionContext, query, databaseName string, results chan *Result) (bool, error) {
 				if ctx != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
 				}
-				return executor.executeRawTemporaryTableCompatibility(ctx, query, databaseName)
+				handled, err := executor.executeRawTemporaryTableCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL, Message: err.Error()}
+				}
+				return true, nil
 			},
 		},
-		// 3. executeTablespaceCompatibility: emits its own result.
+		// 3. executeTablespaceCompatibility: emits its own result. Its error
+		// path emits directly so it is not recorded as a failed statement,
+		// matching the legacy inline branch.
 		&compatibilityHandler{
 			name:  "compat-tablespace",
 			phase: PhaseCompatibility,
-			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+			execute: func(ctx *ExecutionContext, query, _ string, results chan *Result) (bool, error) {
 				if ctx != nil {
 					ctx.ResultType = common.RESULT_TYPE_DDL
 				}
-				return executor.executeTablespaceCompatibility(ctx, query)
+				handled, err := executor.executeTablespaceCompatibility(ctx, query)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL, Message: err.Error()}
+				}
+				return true, nil
 			},
 		},
-		// 4. executeHandlerCompatibility: emits its own result.
+		// 4. executeHandlerCompatibility: emits its own result. Its error path
+		// emits directly so it is not recorded as a failed statement, matching
+		// the legacy inline branch.
 		&compatibilityHandler{
 			name:  "compat-handler",
 			phase: PhaseCompatibility,
@@ -85,7 +114,14 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 					return false, nil
 				}
 				ctx.ResultType = common.RESULT_TYPE_QUERY
-				return executor.executeHandlerCompatibility(ctx, ctx.Session, query, databaseName, results)
+				handled, err := executor.executeHandlerCompatibility(ctx, ctx.Session, query, databaseName, results)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
+				}
+				return true, nil
 			},
 		},
 		// 5. rewriteTemporaryTableReferences: rewrite only.
@@ -182,6 +218,9 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				if err := validateCTEQuerySyntax(query); err != nil {
 					if ctx != nil {
 						ctx.ResultType = common.RESULT_TYPE_QUERY
+						// Legacy emitted the wrapped error but kept the raw parse
+						// text as Result.Message.
+						ctx.ResultMessage = err.Error()
 					}
 					return true, newExecutorErrorf("cte-parse", ExecutionErrorCodeValidation, databaseName, "", query, err, "invalid CTE statement")
 				}

@@ -834,7 +834,11 @@ func (e *XMySQLExecutor) executeQuery(ctx *ExecutionContext, mysqlSession server
 	if handled, err := handlers.Dispatch(ctx, query, databaseName, results); handled {
 		if err != nil {
 			metricStatus = "error"
-			results <- &Result{Err: err, ResultType: ctx.ResultType, Message: err.Error()}
+			message := err.Error()
+			if ctx.ResultMessage != "" {
+				message = ctx.ResultMessage
+			}
+			results <- &Result{Err: err, ResultType: ctx.ResultType, Message: message}
 		}
 		return
 	}

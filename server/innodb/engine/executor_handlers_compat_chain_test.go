@@ -173,6 +173,95 @@ func TestCompatibilityChainEmptyQueryAndNilSession(t *testing.T) {
 	require.False(t, handled)
 }
 
+// TestCompatibilityChainEarlyHandlersEmitTheirOwnErrors pins the legacy
+// behavior of the first four handlers: an error is emitted directly (so the
+// statement metric stays "success") and Dispatch reports handled=true with a
+// nil error.
+func TestCompatibilityChainEarlyHandlersEmitTheirOwnErrors(t *testing.T) {
+	executor := NewXMySQLExecutor(nil, &conf.Cfg{DataDir: t.TempDir()})
+	registry := NewHandlerRegistry(defaultStatementHandlers(executor)...)
+
+	tests := []struct {
+		name         string
+		query        string
+		databaseName string
+		resultType   string
+	}{
+		{
+			name:       "raw json value error",
+			query:      `select json_value('{}')`,
+			resultType: "QUERY",
+		},
+		{
+			name:       "temporary table error",
+			query:      "create temporary table compat_tmp (id int)",
+			resultType: "DDL",
+		},
+		{
+			name:       "tablespace error",
+			query:      "create tablespace compat_err_ts",
+			resultType: "DDL",
+		},
+		{
+			name:         "handler compatibility error",
+			query:        "handler users close",
+			databaseName: "app",
+			resultType:   "QUERY",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := &ExecutionContext{Context: context.Background(), Results: make(chan *Result, 4), Session: newTestMySQLSession(), RawQuery: test.query}
+			handled, err := registry.Dispatch(ctx, test.query, test.databaseName, ctx.Results)
+			require.True(t, handled)
+			require.NoError(t, err)
+			require.Len(t, ctx.Results, 1)
+			result := <-ctx.Results
+			require.NotNil(t, result.Err)
+			require.Equal(t, test.resultType, result.ResultType)
+			require.Equal(t, result.Err.Error(), result.Message)
+		})
+	}
+}
+
+// TestCompatibilityChainPreservesCTEErrorMessage verifies the CTE validation
+// error keeps the wrapped ExecutionError in Result.Err and the raw parse text
+// in Result.Message, exactly like the legacy inline emission.
+func TestCompatibilityChainPreservesCTEErrorMessage(t *testing.T) {
+	executor := NewXMySQLExecutor(nil, &conf.Cfg{DataDir: t.TempDir()})
+	query := "with cte as (select 1), cte as (select 2) select * from cte"
+	rawErr := validateCTEQuerySyntax(query)
+	require.Error(t, rawErr)
+
+	session := newTestMySQLSession()
+	results := make(chan *Result, 8)
+	ctx := &ExecutionContext{Context: context.Background(), Results: results, Session: session, RawQuery: query}
+	executor.executeQuery(ctx, session, query, "app", results)
+
+	emitted := make([]*Result, 0, 1)
+	for result := range results {
+		emitted = append(emitted, result)
+	}
+	require.Len(t, emitted, 1)
+	result := emitted[0]
+	var executionErr *ExecutionError
+	require.ErrorAs(t, result.Err, &executionErr)
+	require.NotEqual(t, rawErr.Error(), result.Err.Error())
+	require.Equal(t, rawErr.Error(), result.Message)
+	require.Equal(t, "QUERY", result.ResultType)
+
+	// At the registry level the wrapped error is returned to the caller and
+	// Dispatch emits nothing itself.
+	dispatchCtx := &ExecutionContext{Context: context.Background(), Results: make(chan *Result, 4), Session: newTestMySQLSession()}
+	handled, dispatchErr := NewHandlerRegistry(defaultStatementHandlers(executor)...).Dispatch(dispatchCtx, query, "app", dispatchCtx.Results)
+	require.True(t, handled)
+	var wrapped *ExecutionError
+	require.ErrorAs(t, dispatchErr, &wrapped)
+	require.Equal(t, rawErr.Error(), dispatchCtx.ResultMessage)
+	require.Empty(t, dispatchCtx.Results)
+}
+
 func TestExecutionContextRunCleanupsRunsLIFO(t *testing.T) {
 	ctx := &ExecutionContext{}
 	order := make([]string, 0, 2)
