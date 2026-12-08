@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,6 +60,9 @@ type XMySQLExecutor struct {
 	// decomposition. executeQuery does not consult it yet; dispatch moves into
 	// the registry in a later task. Registration order is the only ordering.
 	handlers *HandlerRegistry
+	// pipeline owns the per-statement lifecycle (metrics, rewrites, dispatch,
+	// cleanups, channel close) that used to be inlined in executeQuery.
+	pipeline *ExecutionPipeline
 
 	// 管理器组件 - 添加这些字段来访问各个管理器
 	optimizerManager            interface{} // 查询优化器管理器
@@ -315,6 +317,7 @@ func NewXMySQLExecutor(infosSchemaManager metadata.InfoSchemaManager, conf *conf
 	}
 	executor.replication = &defaultReplicationControl{executor: executor, state: &executor.replicationControlState}
 	executor.handlers = NewHandlerRegistry(allStatementHandlers(executor)...)
+	executor.pipeline = NewExecutionPipeline(executor.handlers, executor)
 	return executor
 }
 
@@ -680,172 +683,12 @@ func (e *XMySQLExecutor) ExecuteParsedQuery(mysqlSession server.MySQLServerSessi
 
 // executeQuery 是实际的 SQL 执行过程，包括解析和语义分派
 func (e *XMySQLExecutor) executeQuery(ctx *ExecutionContext, mysqlSession server.MySQLServerSession, query string, databaseName string, results chan *Result) {
-	query = rewriteCharsetIntroducers(query)
-	// Publish the result channel only after all query lifecycle defers have
-	// completed. Callers that range until channel close must be able to observe
-	// the matching metrics and statement-history records immediately afterward.
-	defer close(results)
-	defer e.beginActiveStatement(mysqlSession, query, databaseName)()
-	if ctx != nil && ctx.Session == nil {
-		ctx.Session = mysqlSession
+	pipeline := e.pipeline
+	if pipeline == nil {
+		// Literal-constructed executors (mostly tests) keep working.
+		pipeline = NewExecutionPipeline(e.handlers, e)
 	}
-	startedAt := time.Now()
-	metricStatus := "success"
-	if e.metricsRecorder != nil {
-		threadID := int64(0)
-		if mysqlSession != nil {
-			threadID = int64(sessionConnectionID(mysqlSession))
-		}
-		if e.performanceSchemaMemoryInstrumentEnabled() {
-			user := sessionStringParam(mysqlSession, "user")
-			host := sessionStringParam(mysqlSession, "host")
-			e.metricsRecorder.BeginStatementMemory(threadID)
-			e.metricsRecorder.RecordMemoryAllocationWithIdentity(threadID, user, host, "memory/sql/THD::main_mem_root", int64(len(query)))
-			defer func() {
-				e.metricsRecorder.RecordMemoryFreeWithIdentity(threadID, user, host, "memory/sql/THD::main_mem_root", int64(len(query)))
-				e.metricsRecorder.EndStatementMemory(threadID)
-			}()
-		}
-		defer func() {
-			latency := time.Since(startedAt)
-			statementType := metricStatementTypeForContext(ctx, query)
-			e.metricsRecorder.RecordQuery(databaseName, statementType, metricStatus, latency)
-			if ctx != nil {
-				ctx.statementMetricStatus = metricStatus
-			}
-			if ctx != nil && ctx.statementMetricsDeferred {
-				if metricStatus == "error" && !ctx.errorMetricsDeferred {
-					e.recordQueryErrorCode(databaseName, string(ExecutionErrorCodeUnknown))
-				}
-				return
-			}
-			user, host := "", ""
-			if mysqlSession != nil {
-				user, _ = mysqlSession.GetParamByName("user").(string)
-				host, _ = mysqlSession.GetParamByName("host").(string)
-			}
-			actorSetting := e.performanceSchemaStatementSettingForSession(mysqlSession)
-			instrumentEnabled, instrumentTimed := e.performanceSchemaInstrumentSetting(performanceSchemaStatementEventName(statementType))
-			stageInstrumented, stageTimed := e.performanceSchemaInstrumentSetting("stage/sql/execute")
-			actorSetting.Enabled = actorSetting.Enabled && instrumentEnabled
-			stageInstrumented = stageInstrumented && actorSetting.Enabled
-			e.metricsRecorder.RecordStatementWithThreadIDAndIdentityAndAccountingWithRowsExaminedAndScanAndIndexUsageAndSortRowsAndScanAndRangeAndJoinWithTimerAndCPU(
-				threadID, user, host, databaseName, strings.TrimSpace(query), statementType, metricStatus, latency,
-				ctx.statementRowsAffected.Load(), ctx.statementRowsSent.Load(), ctx.statementRowsExamined.Load(), ctx.statementSelectScan.Load(), ctx.statementSelectRange.Load(), ctx.statementSelectFullJoin.Load(), ctx.statementSelectFullRangeJoin.Load(), ctx.statementSelectRangeCheck.Load(), ctx.statementNoIndexUsed.Load(), ctx.statementNoGoodIndexUsed.Load(), ctx.statementSortRows.Load(), ctx.statementSortScan.Load(), ctx.statementSortRange.Load(), ctx.statementWarnings.Load(), ctx.statementCPUTime.Load(), ctx.statementCPUTimeCaptured.Load(), actorSetting.Enabled, actorSetting.History, instrumentTimed, stageInstrumented, stageTimed,
-			)
-			if metricStatus == "error" && (ctx == nil || !ctx.errorMetricsDeferred) {
-				e.recordQueryErrorCode(databaseName, string(ExecutionErrorCodeUnknown))
-			}
-		}()
-	}
-	if e.metricsRecorder != nil && ctx != nil && e.performanceSchemaConsumerEnabled("events_statements_cpu") {
-		runtime.LockOSThread()
-		cpuStart, cpuSupported := observabilitymetrics.CurrentThreadCPUTimeNanos()
-		defer func() {
-			if cpuSupported {
-				cpuEnd, ok := observabilitymetrics.CurrentThreadCPUTimeNanos()
-				if ok && cpuEnd >= cpuStart {
-					cpuTime := (cpuEnd - cpuStart) * 1000
-					if cpuTime <= 0 {
-						cpuTime = 1
-					}
-					ctx.statementCPUTime.Store(cpuTime)
-					ctx.statementCPUTimeCaptured.Store(true)
-				}
-			}
-			runtime.UnlockOSThread()
-		}()
-	}
-	defer func() {
-		if mysqlSession == nil {
-			return
-		}
-		journalActive, _ := mysqlSession.GetParamByName("transaction_journal_active").(bool)
-		if !sessionTransactionActive(mysqlSession) && !journalActive {
-			e.clearTransactionJournal(mysqlSession)
-		}
-	}()
-	if ctx != nil {
-		ctx.DatabaseName = databaseName
-		ctx.RawQuery = query
-		ctx.Session = mysqlSession
-		// Parse staged families once at the execution boundary so early
-		// compatibility handlers (views, accounts, SET and SHOW) can consume
-		// the same AST as authorization and lock preparation. Unsupported
-		// families deliberately fall through to their existing handlers.
-		if ctx.Parsed == nil {
-			if parsed, parseErr := e.ensureParsedStatement(ctx, query); parseErr == nil {
-				ctx.Parsed = parsed
-			}
-		}
-		if ctx.Parsed != nil && (ctx.Parsed.Family == sqlparser.StatementFamilySelect || ctx.Parsed.Family == sqlparser.StatementFamilyInsert || ctx.Parsed.Family == sqlparser.StatementFamilyUpdate || ctx.Parsed.Family == sqlparser.StatementFamilyDelete) {
-			if detached, rewriteErr := rewriteStatementAST(ctx.Parsed.AST); rewriteErr == nil {
-				copy := *ctx.Parsed
-				copy.AST = detached
-				ctx.Parsed = &copy
-			}
-		}
-	}
-	e.prepareRolesGraphMLSession(mysqlSession)
-	if result, handled, err := e.executeDirectSystemVariableSelect(query, mysqlSession); handled {
-		if err != nil {
-			results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		} else {
-			results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Data: result, Message: "system variable query executed successfully"}
-		}
-		return
-	}
-	if rewritten := rewriteQualifiedSystemVariables(query); rewritten != query {
-		query = rewritten
-		if ctx != nil {
-			ctx.RawQuery = rewritten
-		}
-	}
-	if effectiveSession, viewSecurityRequired, err := e.applyViewExecutionSecurity(mysqlSession, query, databaseName); err != nil {
-		results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		return
-	} else if effectiveSession != mysqlSession {
-		mysqlSession = effectiveSession
-		ctx.Session = effectiveSession
-		ctx.ViewSecurityRequired = viewSecurityRequired
-	} else {
-		ctx.ViewSecurityRequired = viewSecurityRequired
-	}
-	if rewritten, err := rewriteJSONValueReturningQuery(query); err != nil {
-		results <- &Result{Err: err, ResultType: common.RESULT_TYPE_QUERY, Message: err.Error()}
-		return
-	} else if rewritten != query {
-		query = rewritten
-		if ctx != nil {
-			ctx.RawQuery = rewritten
-		}
-	}
-	// Compatibility handlers acquire statement-scoped locks inside the chain,
-	// so the releases must run at function return, after later defers (registered
-	// below) have completed. Do not defer unlock inside a handler.
-	handlers := e.handlers
-	if handlers == nil {
-		// Executors built as literals bypass the constructor (mostly tests); keep
-		// their behavior identical to constructed executors.
-		handlers = NewHandlerRegistry(allStatementHandlers(e)...)
-	}
-	defer ctx.RunCleanups()
-	if handled, err := handlers.Dispatch(ctx, query, databaseName, results); handled {
-		if err != nil {
-			if ctx.MetricError {
-				metricStatus = "error"
-			}
-			message := err.Error()
-			if ctx.ResultMessage != nil {
-				message = *ctx.ResultMessage
-			}
-			results <- &Result{Err: err, ResultType: ctx.ResultType, Message: message}
-		}
-		return
-	}
-	if ctx.RawQuery != query {
-		query = ctx.RawQuery
-	}
+	pipeline.Run(ctx, mysqlSession, query, databaseName, results)
 }
 
 // RecordProtocolCommand records a protocol command using the command
