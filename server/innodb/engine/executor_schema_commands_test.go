@@ -8,8 +8,10 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
 )
 
-// TestDDLCommandsPreserveResults covers the alter/drop/truncate command wrappers
-// together with the untouched RENAME path through the public engine entry point.
+// TestDDLCommandsPreserveResults asserts end-to-end DDL semantics (ALTER, RENAME,
+// TRUNCATE, DROP) through the public engine entry point. It intentionally does not
+// exercise the command wrappers directly; those are covered by
+// TestTableCommandResultsMatchExecutionPath.
 func TestDDLCommandsPreserveResults(t *testing.T) {
 	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
 	mustExecSQL(t, executor, "", "create database app")

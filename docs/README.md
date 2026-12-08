@@ -50,6 +50,7 @@
 | MVCC 与锁 | [mvcc-reports/MVCC_DOCUMENTATION_INDEX.md](mvcc-reports/MVCC_DOCUMENTATION_INDEX.md) |
 | 火山模型执行器 | [volcano/VOLCANO_DOCUMENTATION_INDEX.md](volcano/VOLCANO_DOCUMENTATION_INDEX.md) |
 | 执行器重构 | [executor-reports/EXECUTOR_DOCUMENTATION_INDEX.md](executor-reports/EXECUTOR_DOCUMENTATION_INDEX.md) |
+| 执行器解耦（2026-12） | [设计](superpowers/specs/2026-12-08-executor-decomposition-design.md)、[实施计划](superpowers/plans/2026-12-08-executor-decomposition.md)、[重构报告](superpowers/specs/2026-12-08-executor-refactor-report.md) |
 | 查询优化器 | [query-optimizer/QUERY_ENGINE_ANALYSIS.md](query-optimizer/QUERY_ENGINE_ANALYSIS.md) |
 
 ## 4. 协议、客户端与兼容性
