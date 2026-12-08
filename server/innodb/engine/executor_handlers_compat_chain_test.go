@@ -37,7 +37,328 @@ func TestDefaultHandlerOrderMatchesLegacyDispatch(t *testing.T) {
 		"sql-prepared-statement",
 		"transaction-command",
 		"compat-xa",
+		"compat-parsed-admin",
+		"compat-admin",
+		"compat-optimizer-cost-mutation",
+		"compat-reject-unsupported-constraints",
+		"compat-show-create-database",
+		"compat-show-full-tables-raw",
+		"compat-account-statement",
+		"compat-raw-create-table-like",
+		"compat-stored-object-call",
+		"compat-stored-function-call",
+		"compat-show-create-stored-object",
+		"compat-stored-object-alter",
+		"compat-stored-object-ddl",
+		"compat-raw-create-index-visibility",
+		"compat-raw-fulltext-spatial-create",
+		"compat-raw-standalone-index",
+		"compat-parse-alter-side-effect",
+		"compat-structured-alter-tablespace-partition",
+		"compat-raw-create-partition",
+		"compat-raw-partition-maintenance",
+		"compat-raw-table-tablespace",
+		"compat-fulltext-query",
+		"compat-spatial-query",
+		"compat-parse-alter-cache",
+		"compat-structured-alter",
+		"compat-raw-alter",
+		"compat-raw-drop-table",
 	}, names)
+}
+
+func findStatementHandler(t *testing.T, executor *XMySQLExecutor, name string) StatementHandler {
+	t.Helper()
+	for _, handler := range defaultStatementHandlers(executor) {
+		if handler.Name() == name {
+			return handler
+		}
+	}
+	t.Fatalf("statement handler %q is not registered", name)
+	return nil
+}
+
+func runSingleHandler(t *testing.T, handler StatementHandler, ctx *ExecutionContext, query, databaseName string) (bool, error) {
+	t.Helper()
+	if !handler.CanHandle(ctx, query) {
+		return false, nil
+	}
+	return handler.Execute(ctx, query, databaseName, ctx.Results)
+}
+
+// TestCompatibilityChainMovedHandlersHitAndMiss pins the routing of the
+// compatibility blocks moved out of executeQuery. Each family gets a
+// representative hit and a miss; storage-backed steps are allowed to return an
+// error because a bare executor owns no database state, but the handler must
+// still report handled=true so the statement cannot fall through.
+func TestCompatibilityChainMovedHandlersHitAndMiss(t *testing.T) {
+	executor := NewXMySQLExecutor(nil, &conf.Cfg{DataDir: t.TempDir()})
+	parse := func(sql string) *sqlparser.ParsedStatement {
+		t.Helper()
+		parsed, err := sqlparser.ParseForExecution(sql)
+		require.NoError(t, err)
+		return parsed
+	}
+
+	tests := []struct {
+		name           string
+		handler        string
+		query          string
+		databaseName   string
+		parsed         *sqlparser.ParsedStatement
+		withSession    bool
+		wantHandled    bool
+		wantErr        bool
+		emitted        int // -1 skips the emission-count assertion
+		wantResultType string
+	}{
+		{
+			name:           "parsed admin hit",
+			handler:        "compat-parsed-admin",
+			query:          "kill 12",
+			parsed:         parse("kill 12"),
+			withSession:    true,
+			wantHandled:    true,
+			wantErr:        true,
+			emitted:        0,
+			wantResultType: "QUERY",
+		},
+		{
+			name:        "parsed admin miss",
+			handler:     "compat-parsed-admin",
+			query:       "select 1",
+			parsed:      parse("select 1"),
+			withSession: true,
+			wantHandled: false,
+			emitted:     0,
+		},
+		{
+			name:        "admin compat hit",
+			handler:     "compat-admin",
+			query:       "unlock tables",
+			withSession: true,
+			wantHandled: true,
+			wantErr:     false,
+			emitted:     1,
+		},
+		{
+			name:        "admin compat miss",
+			handler:     "compat-admin",
+			query:       "select 1",
+			withSession: true,
+			wantHandled: false,
+			emitted:     0,
+		},
+		{
+			name:           "show create database hit",
+			handler:        "compat-show-create-database",
+			query:          "show create database compat_missing_db",
+			withSession:    true,
+			wantHandled:    true,
+			wantErr:        true,
+			emitted:        0,
+			wantResultType: "QUERY",
+		},
+		{
+			name:        "show create database miss",
+			handler:     "compat-show-create-database",
+			query:       "select 1",
+			withSession: true,
+			wantHandled: false,
+			emitted:     0,
+		},
+		{
+			name:        "account statement hit",
+			handler:     "compat-account-statement",
+			query:       "create user 'compat_user'@'localhost'",
+			withSession: true,
+			wantHandled: true,
+			emitted:     -1,
+		},
+		{
+			name:           "raw create table like hit",
+			handler:        "compat-raw-create-table-like",
+			query:          "create table copied_users like source_users",
+			databaseName:   "app",
+			wantHandled:    true,
+			wantErr:        true,
+			emitted:        0,
+			wantResultType: "DDL",
+		},
+		{
+			name:         "raw create table like miss",
+			handler:      "compat-raw-create-table-like",
+			query:        "select 1",
+			databaseName: "app",
+			wantHandled:  false,
+			emitted:      0,
+		},
+		{
+			name:         "stored object ddl hit",
+			handler:      "compat-stored-object-ddl",
+			query:        "create procedure compat_proc() select 1",
+			databaseName: "app",
+			withSession:  true,
+			wantHandled:  true,
+			emitted:      -1,
+		},
+		{
+			name:         "stored object ddl miss",
+			handler:      "compat-stored-object-ddl",
+			query:        "select 1",
+			databaseName: "app",
+			withSession:  true,
+			wantHandled:  false,
+			emitted:      0,
+		},
+		{
+			name:           "structured alter hit",
+			handler:        "compat-structured-alter",
+			query:          "alter table compat_missing add column note varchar(20)",
+			databaseName:   "app",
+			parsed:         parse("alter table compat_missing add column note varchar(20)"),
+			withSession:    true,
+			wantHandled:    true,
+			wantErr:        true,
+			emitted:        0,
+			wantResultType: "DDL",
+		},
+		{
+			name:        "structured alter miss",
+			handler:     "compat-structured-alter",
+			query:       "select 1",
+			parsed:      parse("select 1"),
+			withSession: true,
+			wantHandled: false,
+			emitted:     0,
+		},
+		{
+			name:           "raw alter hit",
+			handler:        "compat-raw-alter",
+			query:          "alter table compat_missing add column note varchar(20), add column extra int",
+			databaseName:   "app",
+			withSession:    true,
+			wantHandled:    true,
+			wantErr:        true,
+			emitted:        0,
+			wantResultType: "DDL",
+		},
+		{
+			name:         "raw alter miss",
+			handler:      "compat-raw-alter",
+			query:        "select 1",
+			databaseName: "app",
+			withSession:  true,
+			wantHandled:  false,
+			emitted:      0,
+		},
+		{
+			name:         "raw create partition hit",
+			handler:      "compat-raw-create-partition",
+			query:        "create table events (id int primary key) partition by range (id) (partition p0 values less than (10), partition p1 values less than (maxvalue))",
+			databaseName: "app",
+			withSession:  true,
+			wantHandled:  true,
+			emitted:      -1,
+		},
+		{
+			name:         "raw create partition miss",
+			handler:      "compat-raw-create-partition",
+			query:        "select 1",
+			databaseName: "app",
+			withSession:  true,
+			wantHandled:  false,
+			emitted:      0,
+		},
+		{
+			name:           "raw partition maintenance hit",
+			handler:        "compat-raw-partition-maintenance",
+			query:          "alter table events add partition (partition p2 values less than (20))",
+			databaseName:   "app",
+			withSession:    true,
+			wantHandled:    true,
+			wantErr:        true,
+			emitted:        0,
+			wantResultType: "DDL",
+		},
+		{
+			name:         "raw partition maintenance miss",
+			handler:      "compat-raw-partition-maintenance",
+			query:        "select 1",
+			databaseName: "app",
+			withSession:  true,
+			wantHandled:  false,
+			emitted:      0,
+		},
+		{
+			name:           "raw drop table hit",
+			handler:        "compat-raw-drop-table",
+			query:          "drop table app.compat_missing_one, app.compat_missing_two",
+			databaseName:   "app",
+			withSession:    true,
+			wantHandled:    true,
+			wantErr:        true,
+			emitted:        0,
+			wantResultType: "DDL",
+		},
+		{
+			name:         "raw drop table miss",
+			handler:      "compat-raw-drop-table",
+			query:        "select 1",
+			databaseName: "app",
+			withSession:  true,
+			wantHandled:  false,
+			emitted:      0,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			handler := findStatementHandler(t, executor, test.handler)
+			ctx := &ExecutionContext{
+				Context:      context.Background(),
+				Results:      make(chan *Result, 8),
+				RawQuery:     test.query,
+				DatabaseName: test.databaseName,
+				Parsed:       test.parsed,
+			}
+			if test.withSession {
+				ctx.Session = newTestMySQLSession()
+			}
+			handled, err := runSingleHandler(t, handler, ctx, test.query, test.databaseName)
+			require.Equal(t, test.wantHandled, handled, "handled")
+			if test.wantErr {
+				require.Error(t, err, "handler must return the error for the caller to emit")
+			} else {
+				require.NoError(t, err)
+			}
+			if test.emitted >= 0 {
+				require.Len(t, ctx.Results, test.emitted)
+			}
+			if test.wantResultType != "" {
+				require.Equal(t, test.wantResultType, ctx.ResultType)
+			}
+		})
+	}
+}
+
+// TestCompatibilityChainRawStandaloneIndexErrorEmitsItsOwnResult pins the one
+// moved block that does not mark the statement metric as failed: the handler
+// emits the DDL error itself and Dispatch returns (true, nil).
+func TestCompatibilityChainRawStandaloneIndexErrorEmitsItsOwnResult(t *testing.T) {
+	executor := NewXMySQLExecutor(nil, &conf.Cfg{DataDir: t.TempDir()})
+	registry := NewHandlerRegistry(defaultStatementHandlers(executor)...)
+	query := "create index idx_missing_target on compat_missing_index (value)"
+
+	ctx := &ExecutionContext{Context: context.Background(), Results: make(chan *Result, 8), Session: newTestMySQLSession()}
+	handled, err := registry.Dispatch(ctx, query, "app", ctx.Results)
+	require.True(t, handled)
+	require.NoError(t, err, "Dispatch must not report an error; the handler emits it")
+	require.Len(t, ctx.Results, 1)
+	result := <-ctx.Results
+	require.Error(t, result.Err)
+	require.Equal(t, "DDL", result.ResultType)
+	require.Equal(t, result.Err.Error(), result.Message)
 }
 
 // TestCompatibilityChainPropagatesRewrites proves that a rewrite handler

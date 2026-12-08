@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"fmt"
+
 	"github.com/zhukovaskychina/xmysql-server/server/common"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
 )
@@ -369,6 +371,528 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				if !isXARecoverQuery(query) {
 					results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Message: "XA statement executed successfully"}
 				}
+				return true, nil
+			},
+		},
+		// 19. executeParsedAdmin: caller emits the success result. The metric is
+		// marked by the caller on error (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "compat-parsed-admin",
+			phase: PhaseCompatibility,
+			canHandle: func(ctx *ExecutionContext, _ string) bool {
+				if ctx == nil || ctx.Parsed == nil {
+					return false
+				}
+				_, ok := ctx.Parsed.AST.(*sqlparser.AdminStatement)
+				return ok
+			},
+			execute: func(ctx *ExecutionContext, _ string, _ string, results chan *Result) (bool, error) {
+				if ctx == nil || ctx.Parsed == nil {
+					return false, nil
+				}
+				admin, ok := ctx.Parsed.AST.(*sqlparser.AdminStatement)
+				if !ok {
+					return false, nil
+				}
+				result, err := executor.executeParsedAdmin(ctx, admin, ctx.Session)
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				if result == nil {
+					return false, nil
+				}
+				results <- result
+				return true, nil
+			},
+		},
+		// 20. executeAdminCompatibility: caller emits the success result. The
+		// metric is marked by the caller on error (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "compat-admin",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeAdminCompatibility(ctx, ctx.Session, query)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				if ctx.AdminResult != nil {
+					results <- ctx.AdminResult
+					return true, nil
+				}
+				results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Message: "statement executed successfully"}
+				return true, nil
+			},
+		},
+		// 21. executeMySQLOptimizerCostMutation: caller emits the success result.
+		// The metric is marked by the caller on error (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "compat-optimizer-cost-mutation",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeMySQLOptimizerCostMutation(ctx, ctx.Session, query)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Message: "statement executed successfully"}
+				return true, nil
+			},
+		},
+		// 22. rejectUnsupportedCreateTableConstraintsSQL: validation. The metric
+		// is marked by the caller on error (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "compat-reject-unsupported-constraints",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				if err := rejectUnsupportedCreateTableConstraintsSQL(query); err != nil {
+					if ctx != nil {
+						ctx.ResultType = common.RESULT_TYPE_QUERY
+					}
+					return true, err
+				}
+				return false, nil
+			},
+		},
+		// 23. executeShowCreateDatabaseCompatibility: emits its own result. The
+		// metric is marked by the caller on error (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "compat-show-create-database",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeShowCreateDatabaseCompatibility(ctx, query)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 24. executeShowFullTablesRaw: emits its own result.
+		&compatibilityHandler{
+			name:  "compat-show-full-tables-raw",
+			phase: PhaseCompatibility,
+			canHandle: func(ctx *ExecutionContext, query string) bool {
+				return ctx != nil && ctx.Parsed == nil && isShowFullTablesQuery(query)
+			},
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				executor.executeShowFullTablesRaw(ctx, ctx.Session, query, databaseName)
+				return true, nil
+			},
+		},
+		// 25. executeAccountStatement: emits its own result.
+		&compatibilityHandler{
+			name:  "compat-account-statement",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeAccountStatement(ctx, query), nil
+			},
+		},
+		// 26. executeRawCreateTableLikeCompatibility: caller emits the success
+		// result. The metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-raw-create-table-like",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeRawCreateTableLikeCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 27. executeStoredObjectCall: emits its own result.
+		&compatibilityHandler{
+			name:  "compat-stored-object-call",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeStoredObjectCall(ctx, query, databaseName), nil
+			},
+		},
+		// 28. executeStoredFunctionCall: emits its own result.
+		&compatibilityHandler{
+			name:  "compat-stored-function-call",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeStoredFunctionCall(ctx, query, databaseName), nil
+			},
+		},
+		// 29. executeShowCreateStoredObject: emits its own result.
+		&compatibilityHandler{
+			name:  "compat-show-create-stored-object",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeShowCreateStoredObject(ctx, query, databaseName), nil
+			},
+		},
+		// 30. executeStoredObjectAlter: emits its own result.
+		&compatibilityHandler{
+			name:  "compat-stored-object-alter",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeStoredObjectAlter(ctx, query, databaseName), nil
+			},
+		},
+		// 31. executeStoredObjectDDL: emits its own result.
+		&compatibilityHandler{
+			name:  "compat-stored-object-ddl",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				return executor.executeStoredObjectDDL(ctx, query, databaseName), nil
+			},
+		},
+		// 32. executeRawCreateTableIndexVisibility: caller emits the success
+		// result. The metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-raw-create-index-visibility",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeRawCreateTableIndexVisibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 33. executeRawFullTextSpatialCreate: caller emits the success result.
+		// The metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-raw-fulltext-spatial-create",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeRawFullTextSpatialCreate(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 34. executeRawStandaloneIndexCompatibility: metric-rule exception. It
+		// emits both the success and the error result itself, so Dispatch reports
+		// handled=true with a nil error and the statement metric stays "success".
+		&compatibilityHandler{
+			name:  "compat-raw-standalone-index",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeRawStandaloneIndexCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					results <- &Result{Err: err, ResultType: common.RESULT_TYPE_DDL, Message: err.Error()}
+				} else {
+					results <- &Result{ResultType: common.RESULT_TYPE_DDL, Message: "index executed successfully"}
+				}
+				return true, nil
+			},
+		},
+		// 35. ALTER pre-parse side effect: gives the structured ALTER handlers a
+		// typed statement when the initial execution parse declined the query.
+		&compatibilityHandler{
+			name:  "compat-parse-alter-side-effect",
+			phase: PhaseCompatibility,
+			canHandle: func(ctx *ExecutionContext, _ string) bool {
+				return ctx != nil && ctx.Parsed == nil
+			},
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				if family, classifyErr := sqlparser.ClassifyStatement(query); classifyErr == nil && family == sqlparser.StatementFamilyAlter {
+					if parsed, parseErr := executor.ensureParsedStatement(ctx, query); parseErr == nil {
+						ctx.Parsed = parsed
+					}
+				}
+				return false, nil
+			},
+		},
+		// 36. executeStructuredAlterCompatibility for TABLESPACE/PARTITION clauses:
+		// caller emits the success result. The metric is marked by the caller on
+		// error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-structured-alter-tablespace-partition",
+			phase: PhaseCompatibility,
+			canHandle: func(ctx *ExecutionContext, _ string) bool {
+				if ctx == nil || ctx.Parsed == nil || ctx.Parsed.Family != sqlparser.StatementFamilyAlter {
+					return false
+				}
+				alterStmt, ok := ctx.Parsed.AST.(*sqlparser.AlterTable)
+				if !ok || len(alterStmt.Operations) != 1 {
+					return false
+				}
+				kind := alterStmt.Operations[0].Kind
+				return kind == sqlparser.AlterOperationTablespace || kind == sqlparser.AlterOperationPartition
+			},
+			execute: func(ctx *ExecutionContext, _ string, databaseName string, results chan *Result) (bool, error) {
+				if ctx == nil || ctx.Parsed == nil || ctx.Parsed.Family != sqlparser.StatementFamilyAlter {
+					return false, nil
+				}
+				alterStmt, ok := ctx.Parsed.AST.(*sqlparser.AlterTable)
+				if !ok || len(alterStmt.Operations) != 1 {
+					return false, nil
+				}
+				kind := alterStmt.Operations[0].Kind
+				if kind != sqlparser.AlterOperationTablespace && kind != sqlparser.AlterOperationPartition {
+					return false, nil
+				}
+				handled, err := executor.executeStructuredAlterCompatibility(ctx, alterStmt, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				message := "ALTER TABLE TABLESPACE executed successfully"
+				if kind == sqlparser.AlterOperationPartition {
+					message = "ALTER TABLE PARTITION executed successfully"
+				}
+				results <- &Result{ResultType: common.RESULT_TYPE_DDL, Message: message}
+				return true, nil
+			},
+		},
+		// 37. executeRawCreatePartitionCompatibility: caller emits the success
+		// result. The metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-raw-create-partition",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeRawCreatePartitionCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 38. executeRawPartitionMaintenance: caller emits the success result.
+		// The metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-raw-partition-maintenance",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeRawPartitionMaintenance(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 39. executeRawTableTablespaceCompatibility: caller emits the success
+		// result. The metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-raw-table-tablespace",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeRawTableTablespaceCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 40. executeFullTextQuery: caller emits the success result. The metric is
+		// marked by the caller on error (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "compat-fulltext-query",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeFullTextQuery(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 41. executeSpatialQuery: caller emits the success result. The metric is
+		// marked by the caller on error (ResultType QUERY).
+		&compatibilityHandler{
+			name:  "compat-spatial-query",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, _ chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeSpatialQuery(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_QUERY
+					return true, err
+				}
+				return true, nil
+			},
+		},
+		// 42. Staged parse for the structured ALTER handler: side effect only.
+		&compatibilityHandler{
+			name:  "compat-parse-alter-cache",
+			phase: PhaseCompatibility,
+			canHandle: func(ctx *ExecutionContext, _ string) bool {
+				return ctx != nil && ctx.Parsed == nil
+			},
+			execute: func(ctx *ExecutionContext, query, _ string, _ chan *Result) (bool, error) {
+				// ensureParsedStatement installs ctx.Parsed/ctx.RawQuery on success.
+				_, _ = executor.ensureParsedStatement(ctx, query)
+				return false, nil
+			},
+		},
+		// 43. executeStructuredAlterCompatibility: caller emits the success
+		// result. The metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-structured-alter",
+			phase: PhaseCompatibility,
+			canHandle: func(ctx *ExecutionContext, _ string) bool {
+				if ctx == nil || ctx.Parsed == nil || ctx.Parsed.Family != sqlparser.StatementFamilyAlter {
+					return false
+				}
+				_, ok := ctx.Parsed.AST.(*sqlparser.AlterTable)
+				return ok
+			},
+			execute: func(ctx *ExecutionContext, _ string, databaseName string, results chan *Result) (bool, error) {
+				if ctx == nil || ctx.Parsed == nil || ctx.Parsed.Family != sqlparser.StatementFamilyAlter {
+					return false, nil
+				}
+				alterStmt, ok := ctx.Parsed.AST.(*sqlparser.AlterTable)
+				if !ok {
+					return false, nil
+				}
+				handled, err := executor.executeStructuredAlterCompatibility(ctx, alterStmt, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				results <- &Result{ResultType: common.RESULT_TYPE_DDL, Message: "ALTER TABLE executed successfully"}
+				return true, nil
+			},
+		},
+		// 44. executeRawAlterCompatibility: caller emits the success result. The
+		// metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-raw-alter",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, err := executor.executeRawAlterCompatibility(ctx, query, databaseName)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				results <- &Result{ResultType: common.RESULT_TYPE_DDL, Message: "ALTER TABLE executed successfully"}
+				return true, nil
+			},
+		},
+		// 45. executeRawDropTableCompatibility: caller emits the success result.
+		// The metric is marked by the caller on error (ResultType DDL).
+		&compatibilityHandler{
+			name:  "compat-raw-drop-table",
+			phase: PhaseCompatibility,
+			execute: func(ctx *ExecutionContext, query, databaseName string, results chan *Result) (bool, error) {
+				if ctx == nil {
+					return false, nil
+				}
+				handled, dropped, err := executor.executeRawDropTableCompatibility(ctx, query, databaseName, ctx.Session)
+				if !handled {
+					return false, nil
+				}
+				if err != nil {
+					ctx.ResultType = common.RESULT_TYPE_DDL
+					return true, err
+				}
+				results <- &Result{ResultType: common.RESULT_TYPE_DDL, Message: fmt.Sprintf("%d table(s) dropped successfully", dropped)}
 				return true, nil
 			},
 		},
