@@ -47,6 +47,12 @@ type ExecutionContext struct {
 	// has entered the staged execution-parser path. Child statements use their
 	// own context and never overwrite the parent result.
 	Parsed *sqlparser.ParsedStatement
+	// Statement is the parsed statement selected for structured dispatch.
+	// It is set by the parse handler (after all rewrites) and consumed by the
+	// structured handlers. It holds the same value the legacy switch received:
+	// the staged parser's AST (unwrapping *sqlparser.TableDDLStatement.Primary
+	// when present) or the result of sqlparser.Parse.
+	Statement sqlparser.Statement
 	// cleanups holds statement-scoped release functions (for example table and
 	// global read locks) acquired by the handler chain. executeQuery drains
 	// them at function return, after later defers have run.

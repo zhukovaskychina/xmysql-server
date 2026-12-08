@@ -16,7 +16,6 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/common"
 	"github.com/zhukovaskychina/xmysql-server/server/conf"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/basic"
-	innodbcommon "github.com/zhukovaskychina/xmysql-server/server/innodb/common"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/manager"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/metadata"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/plan"
@@ -315,7 +314,7 @@ func NewXMySQLExecutor(infosSchemaManager metadata.InfoSchemaManager, conf *conf
 		xaSuspended:                                        make(map[string]*xaSuspendedTransaction),
 	}
 	executor.replication = &defaultReplicationControl{executor: executor, state: &executor.replicationControlState}
-	executor.handlers = NewHandlerRegistry(defaultStatementHandlers(executor)...)
+	executor.handlers = NewHandlerRegistry(allStatementHandlers(executor)...)
 	return executor
 }
 
@@ -828,7 +827,7 @@ func (e *XMySQLExecutor) executeQuery(ctx *ExecutionContext, mysqlSession server
 	if handlers == nil {
 		// Executors built as literals bypass the constructor (mostly tests); keep
 		// their behavior identical to constructed executors.
-		handlers = NewHandlerRegistry(defaultStatementHandlers(e)...)
+		handlers = NewHandlerRegistry(allStatementHandlers(e)...)
 	}
 	defer ctx.RunCleanups()
 	if handled, err := handlers.Dispatch(ctx, query, databaseName, results); handled {
@@ -846,214 +845,6 @@ func (e *XMySQLExecutor) executeQuery(ctx *ExecutionContext, mysqlSession server
 	}
 	if ctx.RawQuery != query {
 		query = ctx.RawQuery
-	}
-	// SQL语法解析。SHOW/DESCRIBE/EXPLAIN use the staged parser when their
-	// structured AST is available; other families retain the existing parser
-	// until their migration task is complete.
-	var stmt sqlparser.Statement
-	var err error
-	if parsed, stagedErr := e.ensureParsedStatement(ctx, query); stagedErr == nil &&
-		(parsed.Family == sqlparser.StatementFamilyShow || parsed.Family == sqlparser.StatementFamilyExplain || parsed.Family == sqlparser.StatementFamilySet || parsed.Family == sqlparser.StatementFamilyDDL) {
-		if tableDDL, ok := parsed.AST.(*sqlparser.TableDDLStatement); ok && tableDDL.Primary != nil {
-			stmt = tableDDL.Primary
-		} else {
-			stmt = parsed.AST
-		}
-	} else {
-		stmt, err = sqlparser.Parse(query)
-	}
-	if err != nil {
-		ctx.statementParseError = true
-		results <- &Result{
-			Err:        newExecutorErrorf("sql-parse", ExecutionErrorCodeValidation, "", "", query, err, "SQL parse error"),
-			ResultType: common.RESULT_TYPE_QUERY,
-			Message:    "Failed to parse SQL statement",
-		}
-		return
-	}
-
-	// 根据不同语句类型分派执行
-	switch stmt := stmt.(type) {
-	case *sqlparser.Select:
-		// 执行SELECT查询
-		selectResult, err := e.executeSelectStatement(ctx, stmt, databaseName)
-		if err != nil {
-			results <- &Result{
-				Err:        newExecutorErrorf("execute-select", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute SELECT failed"),
-				ResultType: common.RESULT_TYPE_QUERY,
-				Message:    "SELECT query failed",
-			}
-		} else {
-			e.recordInnoDBNonLockingAutocommitReadOnlyCommit(mysqlSession, query, stmt)
-			// 将SelectResult转换为Result
-			result := &Result{
-				ResultType: common.RESULT_TYPE_QUERY,
-				Data:       selectResult,
-				Message:    fmt.Sprintf("SELECT query executed successfully, %d rows returned", selectResult.RowCount),
-			}
-			results <- result
-		}
-	case *sqlparser.Union:
-		if selectResult, handled, err := e.executeInformationSchemaMetadataSelect(query, mysqlSession); handled {
-			if err != nil {
-				results <- &Result{
-					Err:        newExecutorErrorf("execute-metadata-union", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute metadata UNION failed"),
-					ResultType: common.RESULT_TYPE_QUERY,
-					Message:    "metadata UNION query failed",
-				}
-				return
-			}
-			selectResult = normalizeInformationSchemaAggregate(query, selectResult)
-			results <- &Result{
-				ResultType: common.RESULT_TYPE_QUERY,
-				Data:       selectResult,
-				Message:    fmt.Sprintf("SELECT query executed successfully, %d rows returned", selectResult.RowCount),
-			}
-			return
-		}
-		results <- &Result{
-			Err:        newExecutorErrorf("statement-dispatch", ExecutionErrorCodeValidation, databaseName, "", query, fmt.Errorf("unsupported statement type: %T", stmt), "unsupported statement type"),
-			ResultType: common.RESULT_TYPE_QUERY,
-			Message:    "Unsupported statement type",
-		}
-	case *sqlparser.Insert:
-		// 执行INSERT语句
-		if err := e.prepareTransactionalDML(mysqlSession); err != nil {
-			ctx.observeStatementResult(&Result{Err: err, ResultType: innodbcommon.RESULT_TYPE_ERROR, Message: err.Error()})
-			results <- &Result{
-				Err:        err,
-				ResultType: innodbcommon.RESULT_TYPE_ERROR,
-				Message:    err.Error(),
-			}
-			return
-		}
-		dmlResult, err := e.executeInsertStatement(ctx, stmt, databaseName, mysqlSession)
-		if err != nil {
-			result := &Result{Err: newExecutorErrorf("execute-insert", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute INSERT failed"), ResultType: common.RESULT_TYPE_QUERY, Message: "INSERT failed"}
-			ctx.observeStatementResult(result)
-			results <- &Result{
-				Err:        result.Err,
-				ResultType: common.RESULT_TYPE_QUERY,
-				Message:    "INSERT failed",
-			}
-		} else {
-			if mysqlSession != nil {
-				mysqlSession.SetParamByName("row_count", int64(dmlResult.AffectedRows))
-			}
-			result := &Result{
-				ResultType:   common.RESULT_TYPE_QUERY,
-				Data:         dmlResult,
-				AffectedRows: dmlResult.AffectedRows,
-				LastInsertID: dmlResult.LastInsertId,
-				Warnings:     dmlResult.Warnings,
-				Message:      dmlResult.Message,
-			}
-			ctx.observeStatementResult(result)
-			results <- result
-		}
-	case *sqlparser.Update:
-		// 执行UPDATE语句
-		if err := e.prepareTransactionalDML(mysqlSession); err != nil {
-			ctx.observeStatementResult(&Result{Err: err, ResultType: innodbcommon.RESULT_TYPE_ERROR, Message: err.Error()})
-			results <- &Result{
-				Err:        err,
-				ResultType: innodbcommon.RESULT_TYPE_ERROR,
-				Message:    err.Error(),
-			}
-			return
-		}
-		dmlResult, err := e.executeUpdateStatement(ctx, stmt, databaseName, mysqlSession)
-		if err != nil {
-			result := &Result{Err: newExecutorErrorf("execute-update", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute UPDATE failed"), ResultType: common.RESULT_TYPE_QUERY, Message: "UPDATE failed"}
-			ctx.observeStatementResult(result)
-			results <- &Result{
-				Err:        result.Err,
-				ResultType: common.RESULT_TYPE_QUERY,
-				Message:    "UPDATE failed",
-			}
-		} else {
-			if mysqlSession != nil {
-				mysqlSession.SetParamByName("row_count", int64(dmlResult.AffectedRows))
-			}
-			result := &Result{
-				ResultType:   common.RESULT_TYPE_QUERY,
-				Data:         dmlResult,
-				AffectedRows: dmlResult.AffectedRows,
-				LastInsertID: dmlResult.LastInsertId,
-				Warnings:     dmlResult.Warnings,
-				Message:      dmlResult.Message,
-			}
-			ctx.observeStatementResult(result)
-			results <- result
-		}
-	case *sqlparser.Delete:
-		// 执行DELETE语句
-		if err := e.prepareTransactionalDML(mysqlSession); err != nil {
-			ctx.observeStatementResult(&Result{Err: err, ResultType: innodbcommon.RESULT_TYPE_ERROR, Message: err.Error()})
-			results <- &Result{
-				Err:        err,
-				ResultType: innodbcommon.RESULT_TYPE_ERROR,
-				Message:    err.Error(),
-			}
-			return
-		}
-		dmlResult, err := e.executeDeleteStatement(ctx, stmt, databaseName, mysqlSession)
-		if err != nil {
-			result := &Result{Err: newExecutorErrorf("execute-delete", ExecutionErrorCodeUnknown, databaseName, "", query, err, "execute DELETE failed"), ResultType: common.RESULT_TYPE_QUERY, Message: "DELETE failed"}
-			ctx.observeStatementResult(result)
-			results <- &Result{
-				Err:        result.Err,
-				ResultType: common.RESULT_TYPE_QUERY,
-				Message:    "DELETE failed",
-			}
-		} else {
-			if mysqlSession != nil {
-				mysqlSession.SetParamByName("row_count", int64(dmlResult.AffectedRows))
-			}
-			result := &Result{
-				ResultType:   common.RESULT_TYPE_QUERY,
-				Data:         dmlResult,
-				AffectedRows: dmlResult.AffectedRows,
-				LastInsertID: dmlResult.LastInsertId,
-				Warnings:     dmlResult.Warnings,
-				Message:      dmlResult.Message,
-			}
-			ctx.observeStatementResult(result)
-			results <- result
-		}
-	case *sqlparser.DDL:
-		e.executeDDL(stmt, mysqlSession, databaseName, results, query)
-	case *sqlparser.DBDDL:
-		e.normalizeDBDDLOptions(stmt)
-		e.executeDBDDL(stmt, mysqlSession, results)
-	case *sqlparser.Show:
-		e.executeShowStatementWithQuery(ctx, stmt, mysqlSession, query)
-	case *sqlparser.ExplainStatement:
-		e.executeExplainQuery(ctx, query, databaseName)
-	case *sqlparser.Set:
-		e.executeSetStatement(ctx, stmt, mysqlSession)
-	case *sqlparser.Use:
-		// 处理USE语句
-		dbName := stmt.DBName.String()
-		logger.Debugf(" 处理USE语句: %s", dbName)
-
-		// 设置会话的数据库上下文（如果有会话的话）
-		// 注意：这里的mysqlSession可能为nil，需要检查
-		if mysqlSession != nil {
-			mysqlSession.SetParamByName("database", dbName)
-			logger.Debugf(" 会话数据库上下文已设置为: %s", dbName)
-		}
-
-		results <- &Result{
-			ResultType: common.RESULT_TYPE_QUERY,
-			Message:    fmt.Sprintf("Database changed to '%s'", dbName),
-		}
-	default:
-		results <- &Result{
-			Err:        newExecutorErrorf("statement-dispatch", ExecutionErrorCodeValidation, databaseName, "", query, fmt.Errorf("unsupported statement type: %T", stmt), "unsupported statement type"),
-			ResultType: common.RESULT_TYPE_QUERY,
-			Message:    "Unsupported statement type",
-		}
 	}
 }
 

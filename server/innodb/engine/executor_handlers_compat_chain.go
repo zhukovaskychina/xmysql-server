@@ -35,11 +35,11 @@ func (h *compatibilityHandler) Execute(ctx *ExecutionContext, query, databaseNam
 	return h.execute(ctx, query, databaseName, results)
 }
 
-// defaultStatementHandlers returns the production handler chain in dispatch
-// order. The compatibility segment migrated from executeQuery occupies the
-// list; later decomposition tasks append their handlers here. The optional
-// executor binds the handlers to their owner; the no-argument form exists only
-// for order-snapshot tests.
+// defaultStatementHandlers returns the migrated compatibility segment in
+// dispatch order. allStatementHandlers appends the structured parse/dispatch
+// segment to build the production chain. The optional executor binds the
+// handlers to their owner; the no-argument form exists only for order-snapshot
+// tests.
 func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 	var executor *XMySQLExecutor
 	if len(executors) > 0 {
