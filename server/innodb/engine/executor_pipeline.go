@@ -201,7 +201,4 @@ func (p *ExecutionPipeline) Run(ctx *ExecutionContext, mysqlSession server.MySQL
 		}
 		return
 	}
-	if ctx.RawQuery != query {
-		query = ctx.RawQuery
-	}
 }

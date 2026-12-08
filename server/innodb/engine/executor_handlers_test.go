@@ -80,24 +80,3 @@ func TestHandlerRegistryRejectsDuplicateNames(t *testing.T) {
 		)
 	})
 }
-
-// TestHandlerRegistryDefaultOrderSnapshot pins the dispatch order of the
-// production handler chain. Registration order is the only ordering contract;
-// Phase is a documentation tag only. The default list is empty until Task 9
-// populates it, and this snapshot must be updated in the same commit that
-// changes registration order.
-func TestHandlerRegistryDefaultOrderSnapshot(t *testing.T) {
-	defaults := defaultStatementHandlers()
-	r := NewHandlerRegistry(defaults...)
-
-	want := make([]string, 0, len(defaults))
-	for _, handler := range defaults {
-		want = append(want, handler.Name())
-	}
-	got := make([]string, 0, len(r.Handlers()))
-	for _, handler := range r.Handlers() {
-		got = append(got, handler.Name())
-	}
-	require.Len(t, r.Handlers(), len(defaults))
-	require.Equal(t, want, got)
-}

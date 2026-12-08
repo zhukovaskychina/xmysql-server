@@ -56,9 +56,9 @@ type XMySQLExecutor struct {
 	serverStartedAt    time.Time                  // runtime start time used by status/observability views
 	ctx                *ExecutionContext          // 执行上下文
 	results            chan *Result               // 结果通道
-	// handlers is the statement handler chain introduced by the executor
-	// decomposition. executeQuery does not consult it yet; dispatch moves into
-	// the registry in a later task. Registration order is the only ordering.
+	// handlers is the statement handler registry built from allStatementHandlers.
+	// Dispatch runs through ExecutionPipeline.Run. Registration order is the
+	// only ordering.
 	handlers *HandlerRegistry
 	// pipeline owns the per-statement lifecycle (metrics, rewrites, dispatch,
 	// cleanups, channel close) that used to be inlined in executeQuery.
@@ -330,7 +330,11 @@ func NewXMySQLExecutor(infosSchemaManager metadata.InfoSchemaManager, conf *conf
 // observabilityService returns the executor's observability service. Literal
 // fixtures that bypass the constructor get an uncached service so lazy callers
 // never mutate shared state; a nil executor yields an empty service whose
-// methods retain their historical nil-receiver behavior.
+// beginActiveStatement, recordQueryErrorCode, and
+// performanceSchemaMemoryInstrumentEnabled methods are nil-safe, while
+// performanceSchemaConsumerEnabled, performanceSchemaStatementSettingForSession,
+// and performanceSchemaInstrumentSetting keep the historical nil-receiver panic
+// behavior.
 func (e *XMySQLExecutor) observabilityService() *ObservabilityService {
 	if e == nil {
 		return &ObservabilityService{}
@@ -746,14 +750,6 @@ func (e *XMySQLExecutor) RecordProtocolCommand(threadID int64, user, host, datab
 	enabled, timed := e.performanceSchemaInstrumentSetting(statementType)
 	e.metricsRecorder.RecordProtocolCommandWithSettings(threadID, user, host, database, statementType, status, latency, enabled, true, timed)
 }
-
-// performanceSchemaSessionAttributesWithLimit projects the per-session
-// connection attributes into the bounded Performance Schema buffer. The
-// current runtime receives already-decoded key/value attributes rather than
-// the original protocol payload, so the compatibility boundary accounts for
-// length-encoded key/value bytes and preserves deterministic key order. When
-// the buffer can hold it, MySQL also exposes a _truncated attribute with the
-// number of source bytes not retained.
 
 // PhysicalPlan 是逻辑计划转换后的物理执行计划（别名）
 type PhysicalPlan = plan.PhysicalPlan

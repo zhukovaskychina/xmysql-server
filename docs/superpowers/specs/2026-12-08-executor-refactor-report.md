@@ -42,6 +42,15 @@
 | `executor_session_transaction.go` | 176 |
 | `executor_schema_commands.go` | 96 |
 
+上表只列出新建/重构的文件。Task 2-4 机械搬迁的文件（`executor_ddl.go`、
+`executor_ddl_create.go`、`executor_ddl_statements.go`、`executor_plan.go`、
+`executor_transaction.go`、`executor_replication.go`、
+`executor_active_statement.go`、`executor_performance_schema.go`）见 §2 的每任务
+commit 与纯搬迁验证，因此逐文件行数上限标准可对照审计。
+
+注：`executor_performance_schema.go` 为 6,490 行，超过设计软上限 ≤5,000；原因是
+193 个 P_S view/settings 函数按 R42 有意延后搬迁。
+
 ## 2. 每任务 commit
 
 `git log ba418c4..HEAD --reverse --oneline`（按时间顺序）：

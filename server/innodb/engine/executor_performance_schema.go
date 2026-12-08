@@ -4315,6 +4315,13 @@ func performanceSchemaSessionAttributes(raw interface{}) map[string]string {
 	}
 }
 
+// performanceSchemaSessionAttributesWithLimit projects the per-session
+// connection attributes into the bounded Performance Schema buffer. The
+// current runtime receives already-decoded key/value attributes rather than
+// the original protocol payload, so the compatibility boundary accounts for
+// length-encoded key/value bytes and preserves deterministic key order. When
+// the buffer can hold it, MySQL also exposes a _truncated attribute with the
+// number of source bytes not retained.
 func (e *XMySQLExecutor) performanceSchemaSessionAttributesWithLimit(session server.MySQLServerSession) map[string]string {
 	if session == nil {
 		return nil
