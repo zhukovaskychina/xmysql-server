@@ -96,3 +96,10 @@ func TestExecutorMetadataHelpersAreNilSafe(t *testing.T) {
 	fallback := NewXMySQLExecutor(nil, &conf.Cfg{InnodbDataDir: dir})
 	require.Equal(t, dir, fallback.metadataRepo().DataDir())
 }
+
+func TestExecutorMetadataHelpersTolerateNilReceiver(t *testing.T) {
+	var executor *XMySQLExecutor
+	require.NotNil(t, executor.metadataRepo())
+	require.NotNil(t, executor.metadataFileSystem())
+	require.Equal(t, "data", executor.metadataRepo().DataDir())
+}

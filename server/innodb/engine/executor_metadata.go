@@ -110,7 +110,11 @@ func (e *XMySQLExecutor) metadataRepo() MetadataRepository {
 	if e != nil && e.metadata != nil {
 		return e.metadata
 	}
-	return NewFileMetadataRepository(executorDataDir(e.conf))
+	var cfg *conf.Cfg
+	if e != nil {
+		cfg = e.conf
+	}
+	return NewFileMetadataRepository(executorDataDir(cfg))
 }
 
 // metadataFileSystem returns the executor's filesystem boundary, falling back
