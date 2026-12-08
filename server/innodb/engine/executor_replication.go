@@ -47,7 +47,7 @@ func (e *XMySQLExecutor) commitReplicationStatements(session server.MySQLServerS
 }
 
 func (e *XMySQLExecutor) commitReplicationStatementsWithID(session server.MySQLServerSession, transactionID string) error {
-	if e == nil || (e.replicationCommitHook == nil && e.replicationCommitTransactionHook == nil && e.replicationCommitTransactionHookWithID == nil) || session == nil {
+	if e == nil || session == nil || !e.replicationControl().CommitPublishEnabled() {
 		return nil
 	}
 	replaying, _ := session.GetParamByName("replication_replay").(bool)
@@ -62,22 +62,50 @@ func (e *XMySQLExecutor) commitReplicationStatementsWithID(session server.MySQLS
 		transactionID = strings.TrimSpace(state.CommitKey)
 	}
 	statements := append([]replication.Statement(nil), state.Statements...)
-	if strings.TrimSpace(transactionID) != "" && e.replicationCommitTransactionHookWithID != nil {
-		if err := e.replicationCommitTransactionHookWithID(transactionID, replicationRowsFromTransactionChanges(state.Changes), statements); err != nil {
-			return err
-		}
-	} else if e.replicationCommitTransactionHook != nil {
-		if err := e.replicationCommitTransactionHook(replicationRowsFromTransactionChanges(state.Changes), statements); err != nil {
-			return err
-		}
-	} else if e.replicationCommitHook != nil {
-		if err := e.replicationCommitHook(statements); err != nil {
-			return err
-		}
+	if err := e.replicationControl().CommitTransactionWithID(transactionID, replicationRowsFromTransactionChanges(state.Changes), statements); err != nil {
+		return err
 	}
 	state.Statements = nil
 	session.SetParamByName("transaction_dml_state", state)
 	return nil
+}
+
+// replicationControl returns the operational view of the replication runtime.
+// A zero-value executor (common in unit fixtures) lazily gets a default view
+// over its embedded control state, so nil-hook behaviour stays identical.
+func (e *XMySQLExecutor) replicationControl() ReplicationControl {
+	if e == nil {
+		return &defaultReplicationControl{}
+	}
+	if e.replication != nil {
+		return e.replication
+	}
+	return &defaultReplicationControl{executor: e, state: &e.replicationControlState}
+}
+
+// replicationControlConfig returns the write-side of the replication control
+// used by the legacy SetReplication* adapters. If a test double replaced the
+// operational view without providing configuration, adapters keep writing the
+// executor-owned default state so in-package direct field readers still see
+// the values.
+func (e *XMySQLExecutor) replicationControlConfig() ReplicationControlConfig {
+	if e == nil {
+		return &defaultReplicationControl{}
+	}
+	if config, ok := e.replication.(ReplicationControlConfig); ok {
+		return config
+	}
+	return &defaultReplicationControl{executor: e, state: &e.replicationControlState}
+}
+
+// SetReplicationControlForTesting replaces the executor's replication control.
+// It exists for fault-injection tests and embedders that provide their own
+// runtime; production wiring keeps using the SetReplication* adapters.
+func (e *XMySQLExecutor) SetReplicationControlForTesting(control ReplicationControl) {
+	if e == nil {
+		return
+	}
+	e.replication = control
 }
 
 // SetReplicationCommitHook receives successfully executed, committed logical
@@ -85,7 +113,7 @@ func (e *XMySQLExecutor) commitReplicationStatementsWithID(session server.MySQLS
 // the executor remains usable without clustering.
 func (e *XMySQLExecutor) SetReplicationCommitHook(hook func([]replication.Statement) error) {
 	if e != nil {
-		e.replicationCommitHook = hook
+		e.replicationControlConfig().SetCommitHook(hook)
 	}
 }
 
@@ -94,7 +122,7 @@ func (e *XMySQLExecutor) SetReplicationCommitHook(hook func([]replication.Statem
 // statement-based replicas to share one GTID boundary.
 func (e *XMySQLExecutor) SetReplicationCommitTransactionHook(hook func([]replication.RowChange, []replication.Statement) error) {
 	if e != nil {
-		e.replicationCommitTransactionHook = hook
+		e.replicationControlConfig().SetCommitTransactionHook(hook)
 	}
 }
 
@@ -103,7 +131,7 @@ func (e *XMySQLExecutor) SetReplicationCommitTransactionHook(hook func([]replica
 // commit after the downstream append has already succeeded.
 func (e *XMySQLExecutor) SetReplicationCommitTransactionHookWithID(hook func(string, []replication.RowChange, []replication.Statement) error) {
 	if e != nil {
-		e.replicationCommitTransactionHookWithID = hook
+		e.replicationControlConfig().SetCommitTransactionHookWithID(hook)
 	}
 }
 
@@ -112,7 +140,7 @@ func (e *XMySQLExecutor) SetReplicationCommitTransactionHookWithID(hook func(str
 // prepared XA GTID must not enter the executed set before XA COMMIT.
 func (e *XMySQLExecutor) SetReplicationXAPrepareHook(hook func(string, replication.XAIdentity, []replication.RowChange, []replication.Statement) error) {
 	if e != nil {
-		e.replicationXAPrepareHook = hook
+		e.replicationControlConfig().SetXAPrepareHook(hook)
 	}
 }
 
@@ -121,7 +149,7 @@ func (e *XMySQLExecutor) SetReplicationXAPrepareHook(hook func(string, replicati
 // rather than a regular XID_EVENT.
 func (e *XMySQLExecutor) SetReplicationXAOnePhaseCommitHook(hook func(string, replication.XAIdentity, []replication.RowChange, []replication.Statement) error) {
 	if e != nil {
-		e.replicationXAOnePhaseCommitHook = hook
+		e.replicationControlConfig().SetXAOnePhaseCommitHook(hook)
 	}
 }
 
@@ -129,7 +157,7 @@ func (e *XMySQLExecutor) SetReplicationXAOnePhaseCommitHook(hook func(string, re
 // transaction after storage/account changes have committed locally.
 func (e *XMySQLExecutor) SetReplicationXACommitHook(hook func(string, replication.XAIdentity) error) {
 	if e != nil {
-		e.replicationXACommitHook = hook
+		e.replicationControlConfig().SetXACommitHook(hook)
 	}
 }
 
@@ -138,7 +166,7 @@ func (e *XMySQLExecutor) SetReplicationXACommitHook(hook func(string, replicatio
 // executed GTIDs.
 func (e *XMySQLExecutor) SetReplicationXARollbackHook(hook func(string, replication.XAIdentity) error) {
 	if e != nil {
-		e.replicationXARollbackHook = hook
+		e.replicationControlConfig().SetXARollbackHook(hook)
 	}
 }
 
@@ -173,7 +201,7 @@ func replicationRowsFromTransactionChanges(changes []transactionDMLChange) []rep
 }
 
 func (e *XMySQLExecutor) recordReplicationStatement(session server.MySQLServerSession, statement replication.Statement) {
-	if e == nil || session == nil || (e.replicationCommitHook == nil && e.replicationCommitTransactionHook == nil && e.replicationCommitTransactionHookWithID == nil) || strings.TrimSpace(statement.SQL) == "" {
+	if e == nil || session == nil || !e.replicationControl().CommitPublishEnabled() || strings.TrimSpace(statement.SQL) == "" {
 		return
 	}
 	if replaying, _ := session.GetParamByName("replication_replay").(bool); replaying {
@@ -215,12 +243,7 @@ func (e *XMySQLExecutor) SetReplicationStatusProvider(provider func() replicatio
 	if e == nil {
 		return
 	}
-	e.replicationStatus = provider
-	// Tests and embedders frequently replace the default provider after engine
-	// initialization. Do not let a previously wired channel snapshot provider
-	// mask that replacement; production wiring installs the channel provider
-	// explicitly afterwards.
-	e.replicationChannelStatuses = nil
+	e.replicationControlConfig().SetStatusProvider(provider)
 }
 
 // SetReplicationChannelStatusProvider attaches the complete channel snapshot
@@ -229,7 +252,7 @@ func (e *XMySQLExecutor) SetReplicationChannelStatusProvider(provider func() []r
 	if e == nil {
 		return
 	}
-	e.replicationChannelStatuses = provider
+	e.replicationControlConfig().SetChannelStatusProvider(provider)
 }
 
 // SetReplicationChannelProviders attaches named-channel status and stream
@@ -238,21 +261,19 @@ func (e *XMySQLExecutor) SetReplicationChannelProviders(status func(string) (rep
 	if e == nil {
 		return
 	}
-	e.replicationStatusForChannel = status
-	e.replicationSourceForChannel = source
-	e.replicationReplicaForChannel = replica
+	e.replicationControlConfig().SetChannelProviders(status, source, replica)
 }
 
 // SetReplicationSourceProvider attaches the source stream used by SHOW
 // BINARY LOGS and SHOW BINLOG EVENTS.
 func (e *XMySQLExecutor) SetReplicationSourceProvider(provider func() *replication.Source) {
-	e.replicationSource = provider
+	e.replicationControlConfig().SetSourceProvider(provider)
 }
 
 // SetReplicationReplicaProvider attaches the local replica relay stream used
 // by SHOW RELAYLOG EVENTS.
 func (e *XMySQLExecutor) SetReplicationReplicaProvider(provider func() *replication.Replica) {
-	e.replicationReplica = provider
+	e.replicationControlConfig().SetReplicaProvider(provider)
 }
 
 // SetReplicationControl attaches the runtime operations used by START/STOP
@@ -262,8 +283,7 @@ func (e *XMySQLExecutor) SetReplicationControl(start func() error, stop func() e
 	if e == nil {
 		return
 	}
-	e.replicationStart = start
-	e.replicationStop = stop
+	e.replicationControlConfig().SetControl(start, stop)
 }
 
 // SetReplicationChannelControl attaches START/STOP operations for named
@@ -272,8 +292,7 @@ func (e *XMySQLExecutor) SetReplicationChannelControl(start func(string) error, 
 	if e == nil {
 		return
 	}
-	e.replicationStartForChannel = start
-	e.replicationStopForChannel = stop
+	e.replicationControlConfig().SetChannelControl(start, stop)
 }
 
 // SetReplicationSourceControl attaches CHANGE REPLICATION SOURCE support.
@@ -281,14 +300,14 @@ func (e *XMySQLExecutor) SetReplicationSourceControl(change func(string) error) 
 	if e == nil {
 		return
 	}
-	e.replicationChangeSource = change
+	e.replicationControlConfig().SetSourceControl(change)
 }
 
 func (e *XMySQLExecutor) SetReplicationChannelSourceControl(change func(string, string) error) {
 	if e == nil {
 		return
 	}
-	e.replicationChangeSourceForChannel = change
+	e.replicationControlConfig().SetChannelSourceControl(change)
 }
 
 // SetReplicationFilterControl attaches CHANGE REPLICATION FILTER support.
@@ -296,14 +315,14 @@ func (e *XMySQLExecutor) SetReplicationFilterControl(change func(replication.Rep
 	if e == nil {
 		return
 	}
-	e.replicationChangeFilter = change
+	e.replicationControlConfig().SetFilterControl(change)
 }
 
 func (e *XMySQLExecutor) SetReplicationChannelFilterControl(change func(string, replication.ReplicationFilterConfig) error) {
 	if e == nil {
 		return
 	}
-	e.replicationChangeFilterForChannel = change
+	e.replicationControlConfig().SetChannelFilterControl(change)
 }
 
 // SetReplicationResetControl attaches RESET REPLICA support.
@@ -311,14 +330,14 @@ func (e *XMySQLExecutor) SetReplicationResetControl(reset func() error) {
 	if e == nil {
 		return
 	}
-	e.replicationReset = reset
+	e.replicationControlConfig().SetResetControl(reset)
 }
 
 func (e *XMySQLExecutor) SetReplicationChannelResetControl(reset func(string) error) {
 	if e == nil {
 		return
 	}
-	e.replicationResetForChannel = reset
+	e.replicationControlConfig().SetChannelResetControl(reset)
 }
 
 // SetReplicationResetAllControl attaches RESET REPLICA ALL support.
@@ -326,14 +345,14 @@ func (e *XMySQLExecutor) SetReplicationResetAllControl(resetAll func() error) {
 	if e == nil {
 		return
 	}
-	e.replicationResetAll = resetAll
+	e.replicationControlConfig().SetResetAllControl(resetAll)
 }
 
 func (e *XMySQLExecutor) SetReplicationChannelResetAllControl(resetAll func(string) error) {
 	if e == nil {
 		return
 	}
-	e.replicationResetAllForChannel = resetAll
+	e.replicationControlConfig().SetChannelResetAllControl(resetAll)
 }
 
 // SetReplicationSourceAdminControl attaches source-side binlog maintenance
@@ -342,8 +361,7 @@ func (e *XMySQLExecutor) SetReplicationSourceAdminControl(flush func() error, re
 	if e == nil {
 		return
 	}
-	e.replicationFlushLogs = flush
-	e.replicationResetMaster = resetMaster
+	e.replicationControlConfig().SetSourceAdminControl(flush, resetMaster)
 }
 
 // SetReplicationResetBinaryLogsAndGTIDsControl attaches MySQL 8.4's
@@ -352,7 +370,7 @@ func (e *XMySQLExecutor) SetReplicationResetBinaryLogsAndGTIDsControl(reset func
 	if e == nil {
 		return
 	}
-	e.replicationResetBinaryLogsAndGTIDs = reset
+	e.replicationControlConfig().SetResetBinaryLogsAndGTIDsControl(reset)
 }
 
 // SetReplicationSourcePurgeControl attaches source-side PURGE BINARY LOGS.
@@ -360,7 +378,7 @@ func (e *XMySQLExecutor) SetReplicationSourcePurgeControl(purgeTo func(string) e
 	if e == nil {
 		return
 	}
-	e.replicationPurgeBinaryLogsTo = purgeTo
+	e.replicationControlConfig().SetSourcePurgeControl(purgeTo)
 }
 
 // SetReplicationSourcePurgeBeforeControl attaches source-side timestamp
@@ -369,7 +387,7 @@ func (e *XMySQLExecutor) SetReplicationSourcePurgeBeforeControl(purgeBefore func
 	if e == nil {
 		return
 	}
-	e.replicationPurgeBinaryLogsBefore = purgeBefore
+	e.replicationControlConfig().SetSourcePurgeBeforeControl(purgeBefore)
 }
 
 // SetSessionKillControl attaches the connection registry used by KILL
@@ -379,7 +397,7 @@ func (e *XMySQLExecutor) SetSessionKillControl(kill func(uint32, server.MySQLSer
 	if e == nil {
 		return
 	}
-	e.sessionKill = kill
+	e.replicationControlConfig().SetSessionKillControl(kill)
 }
 
 // SetSessionQueryKillControl attaches the connection registry used by KILL
@@ -389,7 +407,7 @@ func (e *XMySQLExecutor) SetSessionQueryKillControl(kill func(uint32, server.MyS
 	if e == nil {
 		return
 	}
-	e.sessionQueryKill = kill
+	e.replicationControlConfig().SetSessionQueryKillControl(kill)
 }
 
 // SetProcesslistProvider attaches the live server session snapshot used by
@@ -398,11 +416,11 @@ func (e *XMySQLExecutor) SetProcesslistProvider(provider func() []server.MySQLSe
 	if e == nil {
 		return
 	}
-	e.processlistProvider = provider
+	e.replicationControlConfig().SetProcesslistProvider(provider)
 }
 
 // SetReplicaRegistrationProvider attaches the live native replication
 // registrations used by SHOW REPLICAS and SHOW SLAVE HOSTS.
 func (e *XMySQLExecutor) SetReplicaRegistrationProvider(provider func() []replication.ReplicaRegistration) {
-	e.replicaRegistrations = provider
+	e.replicationControlConfig().SetReplicaRegistrationProvider(provider)
 }

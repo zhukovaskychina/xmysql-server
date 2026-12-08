@@ -1,6 +1,6 @@
 # XMySQL Server 文档中心
 
-> 最后整理：2026-11-13
+> 最后整理：2026-11-21
 >
 > 本文是 `docs/` 的唯一导航入口。历史一次性计划、旧评估报告和重复任务清单已删除，
 > 需要追溯时请使用 `git log -- docs/<path>`。
@@ -19,21 +19,24 @@
 | P2/P3/未来能力 | [PX_CAPABILITY_BACKLOG_20260715.md](planning/PX_CAPABILITY_BACKLOG_20260715.md) |
 | MySQL 兼容性剩余边界 | [COMPATIBILITY_REMAINING_BOUNDARIES_20260928.md](planning/COMPATIBILITY_REMAINING_BOUNDARIES_20260928.md) |
 | SQL 正则 → AST 迁移进展 | [2026-10-18-sql-regex-ast-migration-progress.md](planning/2026-10-18-sql-regex-ast-migration-progress.md) |
-| 模块级缺口与历史估算 | [未实现功能梳理.md](未实现功能梳理.md) |
+| 历史模块缺口清单与估算 | [未实现功能梳理.md](未实现功能梳理.md) |
 | 路线图导航 | [DEVELOPMENT_ROADMAP.md](planning/DEVELOPMENT_ROADMAP.md) |
 
-## 2. 当前状态摘要（2026-11-13）
+## 2. 当前状态摘要（2026-11-21）
 
 - 基础 CRUD、JDBC DML、预处理语句、事务提交/回滚/Savepoint、核心 DDL 与元数据已在聚焦路径跑通；
   2026-07-22 的 JDBC 聚焦矩阵为 77 个用例、0 失败、0 错误。
 - SQL 结构解析的正则迁移已基本完成：`server/` 中剩余 35 个 `regexp` 调用点均为值语义
   （LIKE/REGEXP 求值、账户主机通配、日期/时区/UUID/WKT 解析、标识符校验、digest 归一化），
   不再承担 SQL 结构识别。详见迁移进展文档。
-- MySQL 兼容性仍在推进：P0 有门禁证据；P1 的完整 I_S/P_S 运行时与权限语义、P2 的复制/XA/GTID
-  统一提交与故障拓扑、P4 的官方 MySQL 全量互操作仍为 `partial`；FULLTEXT 延期，非 InnoDB 引擎
-  明确不做。
-- 项目尚未通过生产发布评审：外部 crash-kill、并发压测、活体指标、回滚演练和 owner sign-off
-  仍需补齐。不要用历史“完成度百分比”判断生产就绪。
+- MySQL 兼容性状态请按 [剩余兼容能力边界](planning/COMPATIBILITY_REMAINING_BOUNDARIES_20260928.md)
+  中的当前摘要阅读：该文档记录 P2/P3/P4 当前矩阵已通过，同时保留 P1 的 I_S/P_S 等剩余项。
+  本地检出缺少该文档引用的 `reports/compatibility/` 证据文件，因此这些结果在此工作区无法独立复核；
+  不应将其视为本次重新执行的测试结果。
+- 聚焦能力矩阵、技术候选门禁和最终生产批准是不同结论。兼容性边界文档中的历史门禁结果，
+  不等于当前工作区已重新验证，也不等于负责人签署或最终生产批准。发布前应依据当前可访问的
+  证据及 [生产发布门禁说明](operations/mysql84-release-gate.md) 分别核对技术和治理条件。
+  不要用历史“完成度百分比”判断生产就绪。
 
 ## 3. 架构与内核
 

@@ -134,6 +134,6 @@ BenchmarkReadView_NewReadView-16           63018    16631 ns/op    4526 B/op  23
 
 ## 相关文档
 
-- [MVCC 集成测试总结](../../../../../docs/MVCC_INTEGRATION_TEST_SUMMARY.md)
+- [MVCC 集成测试总结](../../../../../docs/mvcc-reports/MVCC_INTEGRATION_TEST_SUMMARY.md)
 - [ReadView 实现](./read_view.go)
 - [事务管理器](../../../manager/transaction_manager.go)

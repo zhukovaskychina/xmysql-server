@@ -46,6 +46,8 @@ This does not mean the project is production-ready. The current boundary is:
 
 ## Priority Definitions
 
+Priority describes capability work. Release gating is tracked separately: a capability may be P1 while its evidence is still required before production approval. Conversely, closing the focused P0 capability matrix does not approve a release. The production evidence, risk review, and owner sign-off requirements are maintained in the P0 release and governance documents.
+
 | Priority | Meaning | Release Rule |
 |---|---|---|
 | P0 | Blocks production-grade correctness, durability, or JDBC/MySQL compatibility for core CRUD workloads | Must be implemented or explicitly accepted as a time-boxed deferral before production gray release |

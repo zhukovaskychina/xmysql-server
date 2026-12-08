@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 
 	"github.com/zhukovaskychina/xmysql-server/logger"
 
@@ -65,7 +66,8 @@ func main() {
 	// 网络层(net) -> 协议层(protocol) -> SQL分发层(dispatcher) -> 引擎层(innodb/engine)
 	mysqlServer := net.NewMySQLServer(config)
 	logger.Info("Starting MySQL server...")
-	mysqlServer.Start()
-	logger.Info("success")
-	logger.Info("Server started successfully")
+	if err := mysqlServer.Start(); err != nil {
+		logger.Errorf("XMySQL Server startup failed: %v", err)
+		os.Exit(1)
+	}
 }

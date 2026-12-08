@@ -33,15 +33,23 @@
 
 ### 配置数据库连接
 
-测试使用的数据库连接配置在 `BaseIntegrationTest.java` 中：
+测试连接由 `JdbcTestConfig` 统一读取。配置优先级为 Java system property、环境变量、默认值：
 
 ```java
-protected static final String BASE_URL = "jdbc:mysql://localhost:3309?useSSL=false&allowPublicKeyRetrieval=true";
-protected static final String USER = "root";
-protected static final String PASSWORD = "root@1234";
+# Java 参数：-Dxmysql.jdbc.url=... -Dxmysql.jdbc.user=... -Dxmysql.jdbc.password=...
+# 或环境变量：XMYSQL_JDBC_URL、XMYSQL_JDBC_USER、XMYSQL_JDBC_PASSWORD
 ```
 
-如需修改，请编辑 `src/test/java/com/xmysql/server/test/BaseIntegrationTest.java` 文件。
+默认端点为 `localhost:3309`，默认测试账户为 `root`。不要为了切换端点而编辑测试基类；用 Java 参数或环境变量覆盖即可。例如 PowerShell：
+
+```powershell
+$env:XMYSQL_JDBC_URL = 'jdbc:mysql://localhost:3311?useSSL=false&allowPublicKeyRetrieval=true'
+$env:XMYSQL_JDBC_USER = 'root'
+$env:XMYSQL_JDBC_PASSWORD = 'root@1234'
+mvn test -Pjdbc-connectivity
+```
+
+发布门禁隔离实例默认使用 3311；本地联调示例使用 3309。运行前确认服务配置、测试 URL 和服务端口一致。
 
 ## 🚀 运行测试
 
@@ -108,7 +116,7 @@ mvn surefire-report:report
 - ✅ 无默认库连接后 getCatalog 可为空或空串
 - ✅ 连接后能执行简单查询（验证握手+认证完整）
 
-**说明：** 需 XMySQL 运行在 `localhost:3309`，否则上述用例会被跳过（`assumeTrue(SERVER_AVAILABLE)`）。
+**说明：** 需 XMySQL 运行在配置的端点，否则连接用例会被跳过（`assumeTrue(SERVER_AVAILABLE)`）。若错误密码用例发现服务接受错误密码，也会将该用例标为跳过。验收时检查 Surefire 的执行数、失败数和 skipped 数；构建成功或测试命令退出成功本身不表示连接及认证已通过。
 
 ### 1. BaseIntegrationTest.java
 

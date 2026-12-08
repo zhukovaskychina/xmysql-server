@@ -285,7 +285,7 @@ go test ./server/innodb/storage/format/mvcc/...
 
 ## 参考文档
 
-- [MVCC架构分析报告](../../../../../docs/MVCC_ARCHITECTURE_ANALYSIS.md)
-- [P3.1架构设计文档](../../../../../docs/P3_1_NEW_ARCHITECTURE_DESIGN.md)
+- [MVCC架构分析报告](../../../../../docs/mvcc-reports/MVCC_ARCHITECTURE_ANALYSIS.md)
+- P3.1架构设计文档（历史目标未随检出提供：`../../../../../docs/P3_1_NEW_ARCHITECTURE_DESIGN.md`）
 - [编码规范](../../../../../docs/CODING_STANDARDS.md)
 

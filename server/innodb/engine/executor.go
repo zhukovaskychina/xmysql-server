@@ -22,7 +22,6 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/plan"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
 	observabilitymetrics "github.com/zhukovaskychina/xmysql-server/server/observability/metrics"
-	"github.com/zhukovaskychina/xmysql-server/server/replication"
 )
 
 func jdbcTableCatIdentifierPresent(query string) bool {
@@ -70,46 +69,16 @@ type XMySQLExecutor struct {
 	optimizerCostSnapshotLoaded bool
 
 	// 存储引擎相关管理器 - 新增字段
-	indexManager                                                      *manager.IndexManager        // 索引管理器
-	storageManager                                                    *manager.StorageManager      // 存储管理器
-	tableStorageManager                                               *manager.TableStorageManager // 表存储映射管理器
-	txManager                                                         *manager.TransactionManager  // 事务管理器
-	lockManager                                                       *manager.LockManager         // 锁等待诊断
-	metricsRecorder                                                   *observabilitymetrics.RuntimeRecorder
-	replicationCommitHook                                             func([]replication.Statement) error
-	replicationCommitTransactionHook                                  func([]replication.RowChange, []replication.Statement) error
-	replicationCommitTransactionHookWithID                            func(string, []replication.RowChange, []replication.Statement) error
-	replicationCommitMarkerHook                                       func(string) error // test-only fault injection
-	transactionJournalSyncHook                                        func(string) error // test-only fault injection
-	replicationXAPrepareHook                                          func(string, replication.XAIdentity, []replication.RowChange, []replication.Statement) error
-	replicationXAOnePhaseCommitHook                                   func(string, replication.XAIdentity, []replication.RowChange, []replication.Statement) error
-	replicationXACommitHook                                           func(string, replication.XAIdentity) error
-	replicationXARollbackHook                                         func(string, replication.XAIdentity) error
-	replicationStatus                                                 func() replication.StatusSnapshot
-	replicationChannelStatuses                                        func() []replication.StatusSnapshot
-	replicationStatusForChannel                                       func(string) (replication.StatusSnapshot, error)
-	replicationSource                                                 func() *replication.Source
-	replicationSourceForChannel                                       func(string) *replication.Source
-	replicationReplica                                                func() *replication.Replica
-	replicationReplicaForChannel                                      func(string) *replication.Replica
-	replicaRegistrations                                              func() []replication.ReplicaRegistration
-	replicationStart                                                  func() error
-	replicationStartForChannel                                        func(string) error
-	replicationStop                                                   func() error
-	replicationStopForChannel                                         func(string) error
-	replicationChangeSource                                           func(string) error
-	replicationChangeSourceForChannel                                 func(string, string) error
-	replicationChangeFilter                                           func(replication.ReplicationFilterConfig) error
-	replicationChangeFilterForChannel                                 func(string, replication.ReplicationFilterConfig) error
-	replicationReset                                                  func() error
-	replicationResetForChannel                                        func(string) error
-	replicationResetAll                                               func() error
-	replicationResetAllForChannel                                     func(string) error
-	replicationFlushLogs                                              func() error
-	replicationResetMaster                                            func() error
-	replicationResetBinaryLogsAndGTIDs                                func(uint32) error
-	replicationPurgeBinaryLogsTo                                      func(string) error
-	replicationPurgeBinaryLogsBefore                                  func(time.Time) error
+	indexManager        *manager.IndexManager        // 索引管理器
+	storageManager      *manager.StorageManager      // 存储管理器
+	tableStorageManager *manager.TableStorageManager // 表存储映射管理器
+	txManager           *manager.TransactionManager  // 事务管理器
+	lockManager         *manager.LockManager         // 锁等待诊断
+	metricsRecorder     *observabilitymetrics.RuntimeRecorder
+	// 复制运行时控制：原先散落在 executor 上的 33 个 replication hook/provider
+	// 字段收敛到 replicationControlState，并由 replication 统一暴露。
+	replicationControlState                                           // 默认 ReplicationControl 的状态存储（嵌入以保持既有字段访问）
+	replication                                                       ReplicationControl
 	sessionKill                                                       func(uint32, server.MySQLServerSession) error
 	sessionQueryKill                                                  func(uint32, server.MySQLServerSession) error
 	processlistProvider                                               func() []server.MySQLServerSession
@@ -293,7 +262,7 @@ func NewXMySQLExecutor(infosSchemaManager metadata.InfoSchemaManager, conf *conf
 		}
 	}
 	serverStartedAt := time.Now()
-	return &XMySQLExecutor{
+	executor := &XMySQLExecutor{
 		infosSchemaManager:                                 infosSchemaManager,
 		conf:                                               conf,
 		metadata:                                           NewFileMetadataRepository(executorDataDir(conf)),
@@ -341,6 +310,8 @@ func NewXMySQLExecutor(infosSchemaManager metadata.InfoSchemaManager, conf *conf
 		xaPrepared:                                         make(map[string]*xaPreparedTransaction),
 		xaSuspended:                                        make(map[string]*xaSuspendedTransaction),
 	}
+	executor.replication = &defaultReplicationControl{executor: executor, state: &executor.replicationControlState}
+	return executor
 }
 
 func newExecutorErrorf(stage string, code ExecutionErrorCode, schema, table, sql string, err error, message string, args ...interface{}) error {

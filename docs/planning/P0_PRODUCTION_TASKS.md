@@ -6,7 +6,7 @@
 
 ## 1. 使用说明
 
-- 本文档是 [P0_PRODUCTION_DEPLOYMENT_PLAN.md](file:///Users/zhukovasky/GolandProjects/xmysql-server/docs/planning/P0_PRODUCTION_DEPLOYMENT_PLAN.md) 的执行拆解版
+- 本文档是 [P0_PRODUCTION_DEPLOYMENT_PLAN.md](P0_PRODUCTION_DEPLOYMENT_PLAN.md) 的执行拆解版
 - 每项任务都包含：目标、涉及路径、完成定义、验证方式
 - 建议执行顺序：A1 -> A2 -> B -> C -> D -> E
 

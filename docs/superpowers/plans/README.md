@@ -1,5 +1,7 @@
 # Superpowers 实施计划
 
+> 本目录中的计划多为历史实施切片。任务勾选和旧验收结论不代表当前状态；当前状态请对照 `docs/README.md` 所列能力矩阵及可访问的验证证据。
+
 本目录存放使用 **writing-plans** 技能生成的、可被 agent 或人工按步骤执行的实施计划。
 
 > **权威路线图（避免与仓库主文档重复）**：P0 core 当前状态以 [P0_CORE_STATUS_20260713.md](../../planning/P0_CORE_STATUS_20260713.md) 为准；广义生产 P0 以 [P0_PRODUCTION_TASKS.md](../../planning/P0_PRODUCTION_TASKS.md) 为准；模块完成度、任务 ID 与状态以 [能力优先级索引](../../planning/CAPABILITY_PRIORITY_INDEX_20260715.md)、[未实现功能梳理.md](../../未实现功能梳理.md) 为准。本目录各 `phase*.md` 保留为**历史/分 Chunk 执行切片**。

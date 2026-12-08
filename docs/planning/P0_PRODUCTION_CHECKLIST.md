@@ -14,8 +14,8 @@
 - 勾选原则：必须有“证据链接或报告路径”
 - 通过标准：P0 全部项必须为 `[x]`
 - 对应计划：
-  - [P0_PRODUCTION_DEPLOYMENT_PLAN.md](file:///Users/zhukovasky/GolandProjects/xmysql-server/docs/planning/P0_PRODUCTION_DEPLOYMENT_PLAN.md)
-  - [P0_PRODUCTION_TASKS.md](file:///Users/zhukovasky/GolandProjects/xmysql-server/docs/planning/P0_PRODUCTION_TASKS.md)
+  - [P0_PRODUCTION_DEPLOYMENT_PLAN.md](P0_PRODUCTION_DEPLOYMENT_PLAN.md)
+  - [P0_PRODUCTION_TASKS.md](P0_PRODUCTION_TASKS.md)
 
 ### 当前状态（2026-03-21 仓库核查）
 
@@ -916,17 +916,17 @@ Result:
 - Missing evidence count reported by approval packet: 0
 
 Generated evidence:
-- P0-B crash recovery report: eports/crash_recovery_drill_20260615_001527.md
-- P0-B state evidence: eports/crash_recovery_drill_20260615_001527.state.json
-- P0-C concurrency report: eports/concurrency_validation_20260615_001537.md
-- P0-D observability smoke: eports/observability_smoke_20260615_001536.md
-- P0-D metrics export: eports/metrics_export_20260615_001536.md
-- P0-D structured logging: eports/structured_logging_20260615_001536.md
-- P0-D alert drill: eports/alert_drill_20260615_001537.md
-- P0-E full-chain drill: eports/full_chain_drill_20260615_001550.md
-- Final regression gate: eports/final_regression_gate_20260615_001551.md
-- Evidence bundle: eports/p0_evidence_bundle_20260615_001559.md
-- Release approval packet: eports/p0_release_approval_packet_20260615_001559.md
+- P0-B crash recovery report: historical artifact `reports/crash_recovery_drill_20260615_001527.md` (not included in this checkout)
+- P0-B state evidence: historical artifact `reports/crash_recovery_drill_20260615_001527.state.json` (not included in this checkout)
+- P0-C concurrency report: historical artifact `reports/concurrency_validation_20260615_001537.md` (not included in this checkout)
+- P0-D observability smoke: historical artifact `reports/observability_smoke_20260615_001536.md` (not included in this checkout)
+- P0-D metrics export: historical artifact `reports/metrics_export_20260615_001536.md` (not included in this checkout)
+- P0-D structured logging: historical artifact `reports/structured_logging_20260615_001536.md` (not included in this checkout)
+- P0-D alert drill: historical artifact `reports/alert_drill_20260615_001537.md` (not included in this checkout)
+- P0-E full-chain drill: historical artifact `reports/full_chain_drill_20260615_001550.md` (not included in this checkout)
+- Final regression gate: historical artifact `reports/final_regression_gate_20260615_001551.md` (not included in this checkout)
+- Evidence bundle: historical artifact `reports/p0_evidence_bundle_20260615_001559.md` (not included in this checkout)
+- Release approval packet: historical artifact `reports/p0_release_approval_packet_20260615_001559.md` (not included in this checkout)
 
 Tooling note:
 - The first suite run exposed a PowerShell singleton-array counting issue in the P0-C concurrency tooling.

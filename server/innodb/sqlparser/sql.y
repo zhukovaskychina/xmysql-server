@@ -2968,7 +2968,6 @@ reserved_keyword:
 | AND
 | AS
 | ASC
-| AUTO_INCREMENT
 | BETWEEN
 | BINARY
 | BY
@@ -3066,6 +3065,7 @@ reserved_keyword:
 */
 non_reserved_keyword:
   AGAINST
+| AUTO_INCREMENT
 | BEGIN
 | BIGINT
 | BIT

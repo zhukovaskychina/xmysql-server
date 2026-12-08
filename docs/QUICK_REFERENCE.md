@@ -5,13 +5,13 @@
 ### 使用新的协议编码器
 
 ```go
-import "github.com/zhukovaskychina/xmysql-server/server/net"
+import "github.com/zhukovaskychina/xmysql-server/server/protocol"
 
 // 创建编码器
-encoder := net.NewMySQLProtocolEncoder()
+encoder := protocol.NewMySQLResultSetEncoder()
 
 // 编码列定义
-colDef := encoder.CreateColumnDefinition("tx_read_only", net.MYSQL_TYPE_LONGLONG, net.FLAG_NOT_NULL)
+colDef := encoder.CreateColumnDefinition("tx_read_only", protocol.MYSQL_TYPE_LONGLONG, protocol.FLAG_NOT_NULL)
 data := encoder.WriteColumnDefinitionPacket(colDef)
 
 // 编码行数据
@@ -19,7 +19,7 @@ row := []interface{}{int64(0)}
 rowData := encoder.WriteRowDataPacket(row)
 
 // 生成完整 ResultSet
-resultSet := &net.ResultSetData{
+resultSet := &protocol.ResultSetData{
     Columns: []string{"tx_read_only"},
     Rows:    [][]interface{}{{int64(0)}},
 }
@@ -88,16 +88,16 @@ M+1. EOF              [0xFE + warnings + status]
 ```go
 func sendSimpleResult(session Session, value int64) error {
     encoder := NewMySQLProtocolEncoder()
-    
+
     // 准备数据
     data := &ResultSetData{
         Columns: []string{"result"},
         Rows:    [][]interface{}{{value}},
     }
-    
+
     // 生成所有包
     packets := encoder.SendResultSetPackets(data)
-    
+
     // 发送包
     seqID := byte(1)
     for _, pkt := range packets {
@@ -107,7 +107,7 @@ func sendSimpleResult(session Session, value int64) error {
         }
         seqID++
     }
-    
+
     return nil
 }
 ```
@@ -117,7 +117,7 @@ func sendSimpleResult(session Session, value int64) error {
 ```go
 func sendMultiColumnResult(session Session) error {
     encoder := NewMySQLProtocolEncoder()
-    
+
     data := &ResultSetData{
         Columns: []string{"id", "name", "age"},
         Rows: [][]interface{}{
@@ -125,9 +125,9 @@ func sendMultiColumnResult(session Session) error {
             {int64(2), "Bob", int64(30)},
         },
     }
-    
+
     packets := encoder.SendResultSetPackets(data)
-    
+
     seqID := byte(1)
     for _, pkt := range packets {
         mysqlPkt := createMySQLPacket(pkt, seqID)
@@ -136,7 +136,7 @@ func sendMultiColumnResult(session Session) error {
         }
         seqID++
     }
-    
+
     return nil
 }
 ```
@@ -146,7 +146,7 @@ func sendMultiColumnResult(session Session) error {
 ```go
 func sendResultWithNull(session Session) error {
     encoder := NewMySQLProtocolEncoder()
-    
+
     data := &ResultSetData{
         Columns: []string{"id", "nullable_field"},
         Rows: [][]interface{}{
@@ -154,9 +154,9 @@ func sendResultWithNull(session Session) error {
             {int64(2), "not null"},    // 非 NULL 值
         },
     }
-    
+
     packets := encoder.SendResultSetPackets(data)
-    
+
     // 发送...
     return nil
 }
@@ -167,7 +167,7 @@ func sendResultWithNull(session Session) error {
 ```go
 func sendCustomColumnResult(session Session) error {
     encoder := NewMySQLProtocolEncoder()
-    
+
     // 手动创建列定义
     colDef := &ColumnDefinition{
         Catalog:      "def",
@@ -182,9 +182,9 @@ func sendCustomColumnResult(session Session) error {
         Flags:        FLAG_NOT_NULL | FLAG_PRI_KEY,
         Decimals:     0,
     }
-    
+
     colDefData := encoder.WriteColumnDefinitionPacket(colDef)
-    
+
     // 发送...
     return nil
 }
@@ -194,16 +194,16 @@ func sendCustomColumnResult(session Session) error {
 
 ```bash
 # 运行所有测试
-go test -v ./server/net
+go test -v ./server/protocol
 
 # 运行特定测试
-go test -v ./server/net -run TestSendResultSetPackets_TxReadOnly
+go test -v ./server/protocol -run TestSendResultSetPackets_TxReadOnly
 
 # 运行性能测试
-go test -bench=. ./server/net -benchmem
+go test -bench=. ./server/protocol -benchmem
 
 # 查看测试覆盖率
-go test -cover ./server/net
+go test -cover ./server/protocol
 ```
 
 ## 🔍 调试技巧
@@ -291,7 +291,7 @@ for i, col := range columns {
 ## 📞 获取帮助
 
 - 查看完整文档: `PROTOCOL_FIX_GUIDE.md`
-- 查看测试用例: `server/net/mysql_protocol_encoder_test.go`
+- 查看测试用例: `server/protocol/resultset_encoder_test.go`
 - MySQL 协议文档: [https://dev.mysql.com/doc/internals/en/client-server-protocol.html](https://dev.mysql.com/doc/internals/en/client-server-protocol.html)
 
 ## ✅ 检查清单
@@ -309,6 +309,6 @@ for i, col := range columns {
 
 ---
 
-**最后更新**: 2024-11-15  
-**版本**: 1.0.0  
-**状态**: ✅ 生产就绪
+**最后更新**: 2026-11-21（API 与测试命令核对）
+**版本**: 1.0.0
+**状态**: ResultSet 编码器参考；不代表项目或协议实现已获生产批准

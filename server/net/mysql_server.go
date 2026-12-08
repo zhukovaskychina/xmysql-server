@@ -69,14 +69,14 @@ func NewMySQLServer(conf *conf.Cfg) *MySQLServer {
 	}
 }
 
-func (srv *MySQLServer) Start() {
+func (srv *MySQLServer) Start() error {
 	srv.initProfiling()
 
 	// 启动 XMySQL 引擎 (包括恢复和后台任务)
 	if srv.xmysqlEngine != nil {
 		if err := srv.xmysqlEngine.Start(context.Background()); err != nil {
-			log.Error("Failed to start XMySQL Engine: %v", err)
-			return
+			srv.uninitServer()
+			return fmt.Errorf("start XMySQL engine: %w", err)
 		}
 	}
 
@@ -92,7 +92,7 @@ func (srv *MySQLServer) Start() {
 	//srv.initPurgeThread()
 
 	srv.initSignal()
-
+	return nil
 }
 
 func newMetricsHTTPServer(addr string, registry *metrics.Registry) *http.Server {

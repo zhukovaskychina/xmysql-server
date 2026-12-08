@@ -896,7 +896,7 @@ func (e *XMySQLExecutor) recordTransactionDMLChanges(session server.MySQLServerS
 	replaying, _ := session.GetParamByName("replication_replay").(bool)
 	_, hasClientStorageTransaction := session.GetParamByName(clientStorageTransactionContextKey).(*StorageTransactionContext)
 	_, hasReplicationStorageTransaction := session.GetParamByName(replicationStorageTransactionContextKey).(*StorageTransactionContext)
-	if !sessionTransactionActive(session) && !journalActive && e.replicationCommitHook == nil && e.replicationCommitTransactionHook == nil && e.replicationCommitTransactionHookWithID == nil {
+	if !sessionTransactionActive(session) && !journalActive && !e.replicationControl().CommitPublishEnabled() {
 		if !replaying && !hasClientStorageTransaction && !hasReplicationStorageTransaction {
 			recordAutocommitClientTransactionChanges(e.getDataDir(), changes)
 		}
