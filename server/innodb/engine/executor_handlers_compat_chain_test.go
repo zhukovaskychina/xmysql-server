@@ -1142,11 +1142,11 @@ func TestCompatibilityChainHandlerMetricAndMessageContract(t *testing.T) {
 			wantResultTyp: "QUERY",
 		},
 		{
-			name:          "advanced window keeps metric and empties message",
+			name:          "advanced window marks metric error and empties message",
 			handler:       "advanced-window",
 			query:         "select id, row_number() over (partition by team order by id) as rn from scores",
 			databaseName:  "app",
-			wantMetric:    false,
+			wantMetric:    true,
 			wantMessage:   ptrString(""),
 			wantHandled:   true,
 			wantResultTyp: "QUERY",
@@ -1190,9 +1190,8 @@ func TestCompatibilityChainHandlerMetricAndMessageContract(t *testing.T) {
 
 // TestCompatibilityChainEmptyMessageErrorEmission drives a real advanced-window
 // failure through executeQuery and asserts the emitted Result.Message is the
-// empty override rather than err.Error(). The window clause uses a tab before
-// OVER so the general-window handler (which looks for a literal " over") keeps
-// its miss and the advanced-window handler owns the statement.
+// empty override rather than err.Error(), while the failed-statement metric is
+// still recorded.
 func TestCompatibilityChainEmptyMessageErrorEmission(t *testing.T) {
 	executor := newTestStorageIntegratedExecutor(t, t.TempDir()).QueryExecutor
 	// Normal window SQL always matches the general-window handler first, so
@@ -1218,6 +1217,8 @@ func TestCompatibilityChainEmptyMessageErrorEmission(t *testing.T) {
 	require.Error(t, result.Err)
 	require.Equal(t, "QUERY", result.ResultType)
 	require.Equal(t, "", result.Message)
+	require.True(t, ctx.MetricError, "advanced-window errors must mark the failed-statement metric")
+	require.Equal(t, "error", ctx.statementMetricStatus)
 }
 
 func ptrString(value string) *string { return &value }

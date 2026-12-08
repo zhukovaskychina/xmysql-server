@@ -956,8 +956,8 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 			},
 		},
 		// 47. executeAdvancedWindowQuery: emits its own result on success. Its
-		// error carries an empty Result.Message and does not fail the statement
-		// metric, matching the legacy inline branch.
+		// error is recorded as a failed statement but carries an empty
+		// Result.Message, matching the legacy inline branch.
 		&compatibilityHandler{
 			name:  "advanced-window",
 			phase: PhaseCompatibility,
@@ -971,6 +971,7 @@ func defaultStatementHandlers(executors ...*XMySQLExecutor) []StatementHandler {
 				}
 				if err != nil {
 					ctx.ResultType = common.RESULT_TYPE_QUERY
+					ctx.MetricError = true
 					message := ""
 					ctx.ResultMessage = &message
 					return true, err
