@@ -1,0 +1,15 @@
+Mechanical pure-move verification for Task 3
+BASE: 331fa3f (executor.go)
+HEAD: 7bb9c1f (executor.go + executor_transaction.go + executor_replication.go)
+
+base declarations: 573
+head declarations: 573
+missing from head: 0
+extra in head: 0
+changed bodies: 0
+
+Line counts at HEAD:
+ 18982 server/innodb/engine/executor.go
+   985 server/innodb/engine/executor_transaction.go
+   408 server/innodb/engine/executor_replication.go
+ 20375 total

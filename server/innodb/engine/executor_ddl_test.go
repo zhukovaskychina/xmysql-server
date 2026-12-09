@@ -1288,6 +1288,22 @@ func TestShowTableStatusReturnsMySQLMetadataShape(t *testing.T) {
 	require.Equal(t, "other_rows", fmt.Sprint(filteredRows[0][0]))
 }
 
+func TestEngineStartRejectsBlockedTransactionLogDirectories(t *testing.T) {
+	for _, logType := range []string{"redo", "undo"} {
+		t.Run(logType, func(t *testing.T) {
+			dataDir := t.TempDir()
+			blockedDir := filepath.Join(dataDir, logType)
+			require.NoError(t, os.WriteFile(blockedDir, nil, 0600))
+			engine := newTestStorageIntegratedExecutor(t, dataDir)
+
+			err := engine.Start(context.Background())
+			require.False(t, engine.IsReady())
+			require.ErrorContains(t, err, "initialize transaction manager")
+			require.ErrorContains(t, err, logType)
+		})
+	}
+}
+
 func TestEngineStartRemovesOrphanedTemporaryTables(t *testing.T) {
 	dataDir := t.TempDir()
 	cfg := &conf.Cfg{DataDir: dataDir, InnodbDataDir: dataDir, InnodbBufferPoolSize: 16 * 1024 * 1024, InnodbPageSize: 16384}

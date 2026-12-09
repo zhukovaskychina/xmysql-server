@@ -167,12 +167,12 @@ type TransactionManager struct {
 func NewTransactionManager(redoDir, undoDir string) (*TransactionManager, error) {
 	redoManager, err := NewRedoLogManager(redoDir, 1000)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("initialize redo log: %w", err)
 	}
 
 	undoManager, err := NewUndoLogManager(undoDir)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(fmt.Errorf("initialize undo log: %w", err), redoManager.Close())
 	}
 
 	// 默认长事务检测配置

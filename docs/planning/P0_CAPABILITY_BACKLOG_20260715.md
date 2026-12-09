@@ -2,6 +2,8 @@
 
 ## Scope
 
+This backlog separates implementation priority from release approval. P0 capability closure means the stated focused technical scope has evidence; it does not by itself mean a production candidate is approved. Release evidence and governance checks remain required as described in the P0 release workflow.
+
 P0 contains only production-blocking capabilities. These are not nice-to-have items; each one can cause incorrect data, failed JDBC/MySQL compatibility, unrecoverable state, or unsafe release decisions.
 
 Current tested baseline after the 2026-07-22 P0 remaining-capability closure run:

@@ -332,8 +332,8 @@ func (h *DecoupledMySQLMessageHandler) sendQueryResultSetBatch(...) error {
 
 - [PROTOCOL_FIX_GUIDE.md](PROTOCOL_FIX_GUIDE.md) - MySQL 协议修复完整指南
 - [QUICK_REFERENCE.md](QUICK_REFERENCE.md) - 快速参考
-- [server/net/mysql_protocol_encoder.go](../server/net/mysql_protocol_encoder.go) - 编码器实现
-- [server/net/encoder_optimization_test.go](../server/net/encoder_optimization_test.go) - 优化测试
+- server/net/mysql_protocol_encoder.go（历史目标未随检出提供：`../server/net/mysql_protocol_encoder.go`） - 编码器实现
+- server/net/encoder_optimization_test.go（历史目标未随检出提供：`../server/net/encoder_optimization_test.go`） - 优化测试
 
 ---
 

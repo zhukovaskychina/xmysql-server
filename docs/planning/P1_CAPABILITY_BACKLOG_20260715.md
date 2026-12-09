@@ -1,5 +1,7 @@
 # XMySQL P1 Capability Backlog - 2026-07-15
 
+> 本文包含历史 Continuation 执行日志。当前状态表应以可访问的最新证据为依据；`reports/compatibility/` 下未随本次检出提供的链接只代表历史引用，不构成当前验证证据。优先级描述能力开发，发布验收条件另行跟踪。
+
 ## Scope
 
 P1 items are important for broad MySQL compatibility, query quality, performance, and maintainability. They should not block the first production-grade core CRUD/JDBC path if every P0 item is closed and the limitation is documented.
@@ -183,41 +185,41 @@ P1 items are important for broad MySQL compatibility, query quality, performance
 - P1-SQL-003 扩展 DDL 隐式提交到 CREATE/DROP DATABASE；新增数据库级 DDL 事务 lease 回归，engine 全量回归通过（110.469s），cluster smoke continuation133 为 `PASS`，release candidate continuation133 为 `GO`（Connector/J 139 tests、0 failures/errors/skips）。
 - P1-SQL-003 再补 `RENAME TABLE` 多表源/目标 MDL：同一张表的事务内读会阻塞跨连接 rename，新增 `TestExplicitTransactionBlocksRenameUntilCommit`；engine 全量回归通过（110.897s），全仓 `go test ./... -count=1 -timeout 30m` 通过（engine 114.726s），cluster smoke continuation134 为 `PASS`，release candidate continuation134 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - continuation135 重新验证 `RENAME TABLE` 多表源/目标锁 key 去重：engine 全量回归通过（109.666s），cluster smoke 为 `PASS`，release candidate 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
-- continuation136 补齐 `DROP DATABASE` 的数据库级 MDL：删除数据库前按稳定顺序获取库内受管表的 DDL 写锁，跨连接事务内普通 SELECT 持有表级 lease 时会阻塞 DROP DATABASE，COMMIT 后继续完成；新增 `TestExplicitTransactionBlocksDropDatabaseUntilCommit`，事务/DDL 锁专项回归和 engine 全量通过（110.632s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation136/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation136/cluster-report.json) 为 `PASS`，release candidate [`reports/compatibility/release-candidate-current-continuation136/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation136/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
-- continuation137 按 MySQL 8.4 隐式提交语义补齐已实现的存储对象/视图 DDL：`CREATE/DROP/ALTER PROCEDURE/FUNCTION/EVENT/TRIGGER` 与 `CREATE/ALTER/DROP VIEW` 在执行前结束当前事务级 MDL lease；临时表路径不受影响。新增 `TestStoredObjectAndViewDDLImplicitlyCommitTransaction`，engine 全量回归通过（110.075s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation137/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation137/cluster-report.json) 为 `PASS`，release candidate [`reports/compatibility/release-candidate-current-continuation137/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation137/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
-- continuation138/139 继续收口表空间 DDL：`CREATE/ALTER/DROP TABLESPACE` 与 `ALTER TABLE ... TABLESPACE`/`DISCARD|IMPORT TABLESPACE` 在已实现路径上统一执行隐式提交；表级迁移、discard/import 现在还获取 DDL 写锁，事务内读会阻塞跨连接表空间迁移。新增 `TestTablespaceDDLImplicitlyCommitsTransaction` 与 `TestExplicitTransactionBlocksAlterTableTablespaceUntilCommit`；engine 全量回归通过（109.803s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation139/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation139/cluster-report.json) 为 `PASS`，release candidate [`reports/compatibility/release-candidate-current-continuation139/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation139/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
-- continuation140 补齐 `LOCK TABLES` 的隐式提交：获取显式表锁前提交活动 DML 并释放旧事务级 MDL lease，新增 `TestLockTablesImplicitlyCommitsActiveTransaction` 覆盖跨连接可见性和会话状态；engine 全量回归通过（110.796s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation140/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation140/cluster-report.json) 为 `PASS`，release candidate [`reports/compatibility/release-candidate-current-continuation140/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation140/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
-- continuation141 补齐 admin DDL 的隐式提交：`FLUSH TABLES` 与 `ANALYZE/CHECK/OPTIMIZE/REPAIR TABLE` 执行前结束活动事务并释放事务级 MDL lease，新增 `TestFlushAndTableMaintenanceImplicitlyCommitActiveTransaction`；engine 全量回归通过（111.128s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation141/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation141/cluster-report.json) 为 `PASS`，release candidate [`reports/compatibility/release-candidate-current-continuation141/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation141/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- continuation136 补齐 `DROP DATABASE` 的数据库级 MDL：删除数据库前按稳定顺序获取库内受管表的 DDL 写锁，跨连接事务内普通 SELECT 持有表级 lease 时会阻塞 DROP DATABASE，COMMIT 后继续完成；新增 `TestExplicitTransactionBlocksDropDatabaseUntilCommit`，事务/DDL 锁专项回归和 engine 全量通过（110.632s），cluster smoke `reports/compatibility/p1-cluster-current-continuation136/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation136/cluster-report.json`） 为 `PASS`，release candidate `reports/compatibility/release-candidate-current-continuation136/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation136/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- continuation137 按 MySQL 8.4 隐式提交语义补齐已实现的存储对象/视图 DDL：`CREATE/DROP/ALTER PROCEDURE/FUNCTION/EVENT/TRIGGER` 与 `CREATE/ALTER/DROP VIEW` 在执行前结束当前事务级 MDL lease；临时表路径不受影响。新增 `TestStoredObjectAndViewDDLImplicitlyCommitTransaction`，engine 全量回归通过（110.075s），cluster smoke `reports/compatibility/p1-cluster-current-continuation137/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation137/cluster-report.json`） 为 `PASS`，release candidate `reports/compatibility/release-candidate-current-continuation137/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation137/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- continuation138/139 继续收口表空间 DDL：`CREATE/ALTER/DROP TABLESPACE` 与 `ALTER TABLE ... TABLESPACE`/`DISCARD|IMPORT TABLESPACE` 在已实现路径上统一执行隐式提交；表级迁移、discard/import 现在还获取 DDL 写锁，事务内读会阻塞跨连接表空间迁移。新增 `TestTablespaceDDLImplicitlyCommitsTransaction` 与 `TestExplicitTransactionBlocksAlterTableTablespaceUntilCommit`；engine 全量回归通过（109.803s），cluster smoke `reports/compatibility/p1-cluster-current-continuation139/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation139/cluster-report.json`） 为 `PASS`，release candidate `reports/compatibility/release-candidate-current-continuation139/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation139/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- continuation140 补齐 `LOCK TABLES` 的隐式提交：获取显式表锁前提交活动 DML 并释放旧事务级 MDL lease，新增 `TestLockTablesImplicitlyCommitsActiveTransaction` 覆盖跨连接可见性和会话状态；engine 全量回归通过（110.796s），cluster smoke `reports/compatibility/p1-cluster-current-continuation140/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation140/cluster-report.json`） 为 `PASS`，release candidate `reports/compatibility/release-candidate-current-continuation140/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation140/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- continuation141 补齐 admin DDL 的隐式提交：`FLUSH TABLES` 与 `ANALYZE/CHECK/OPTIMIZE/REPAIR TABLE` 执行前结束活动事务并释放事务级 MDL lease，新增 `TestFlushAndTableMaintenanceImplicitlyCommitActiveTransaction`；engine 全量回归通过（111.128s），cluster smoke `reports/compatibility/p1-cluster-current-continuation141/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation141/cluster-report.json`） 为 `PASS`，release candidate `reports/compatibility/release-candidate-current-continuation141/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation141/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - continuation142 首次补账户管理 DDL 隐式提交时误把 `GRANT/REVOKE` 也提前提交，触发现有 `TestAccountGrantChangesCommitAndRollbackWithSessionTransaction` 的暂存/回滚契约；该轮 engine 为 `NO-GO`，不作为通过证据。
-- continuation143 收窄账户边界：`CREATE/ALTER/DROP USER/ROLE`、`SET PASSWORD`、`RENAME USER` 在执行前隐式提交，项目既有会话暂存的 `GRANT/REVOKE` 保持 COMMIT/ROLLBACK 语义；新增 `TestAccountManagementDDLImplicitlyCommitsActiveTransaction`，engine 全量回归通过（110.515s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation143/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation143/cluster-report.json) 为 `PASS`，release candidate [`reports/compatibility/release-candidate-current-continuation143/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation143/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- continuation143 收窄账户边界：`CREATE/ALTER/DROP USER/ROLE`、`SET PASSWORD`、`RENAME USER` 在执行前隐式提交，项目既有会话暂存的 `GRANT/REVOKE` 保持 COMMIT/ROLLBACK 语义；新增 `TestAccountManagementDDLImplicitlyCommitsActiveTransaction`，engine 全量回归通过（110.515s），cluster smoke `reports/compatibility/p1-cluster-current-continuation143/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation143/cluster-report.json`） 为 `PASS`，release candidate `reports/compatibility/release-candidate-current-continuation143/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation143/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 更完整的 MDL 锁兼容矩阵、数据库级/存储对象 DDL 的所有隐式提交边界、online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL 边界仍未完成；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 144
 
 - P1-SQL-003 继续补齐 View 的 MDL 协调：`CREATE/ALTER/DROP VIEW` 现在对已解析的视图对象获取有序 DDL 写锁；跨连接事务内普通 SELECT 或显式表锁持有视图元数据 lease 时，View DDL 会等待其释放，避免视图对象变更绕过已有 MDL 协议。
-- 新增 `TestViewDDLWaitsForExplicitViewMetadataLock`，先行回归验证 `DROP VIEW` 在另一连接的显式视图锁释放前保持等待；修复后通过。engine 全量回归通过（113.131s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation144/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation144/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation144/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation144/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestViewDDLWaitsForExplicitViewMetadataLock`，先行回归验证 `DROP VIEW` 在另一连接的显式视图锁释放前保持等待；修复后通过。engine 全量回归通过（113.131s），cluster smoke `reports/compatibility/p1-cluster-current-continuation144/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation144/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation144/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation144/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 更完整的 View 依赖对象/跨库对象协调、MDL 锁兼容矩阵、online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL 边界仍未完成；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 145
 
 - P1-SQL-003 继续收口 View 依赖对象 MDL：`CREATE/ALTER VIEW` 在持有 View 自身 DDL 写锁之外，现在递归收集嵌套 View 的源对象，并对嵌套 View 与最终基表获取有序共享元数据锁；源对象被另一连接以 `LOCK TABLES ... WRITE` 持有时，View DDL 会等待释放。
-- 新增 `TestCreateViewWaitsForExplicitSourceMetadataLock` 与 `TestCreateViewWaitsForNestedViewSourceMetadataLock`；后者先行复现旧实现会提前完成，修复后定向回归通过。engine 全量回归通过（112.530s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation147/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation147/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation147/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation147/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestCreateViewWaitsForExplicitSourceMetadataLock` 与 `TestCreateViewWaitsForNestedViewSourceMetadataLock`；后者先行复现旧实现会提前完成，修复后定向回归通过。engine 全量回归通过（112.530s），cluster smoke `reports/compatibility/p1-cluster-current-continuation147/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation147/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation147/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation147/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 更完整的跨库 View 依赖、循环/复杂 AST 依赖解析、MDL 锁兼容矩阵、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL 边界仍未完成；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 146
 
 - P1-SQL-003 补齐 View 元数据读取路径：`SHOW CREATE VIEW` 现在获取会话级共享 MDL；另一连接持有 `LOCK TABLES view WRITE` 时，查询会等待释放，避免专用 metadata handler 绕过 View 锁协议。
-- 新增 `TestShowCreateViewWaitsForExplicitViewMetadataLock`；先行回归确认旧实现会在锁持有期间直接返回，修复后 View/嵌套 View 定向回归通过。engine 全量回归通过（111.505s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation148/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation148/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation148/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation148/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestShowCreateViewWaitsForExplicitViewMetadataLock`；先行回归确认旧实现会在锁持有期间直接返回，修复后 View/嵌套 View 定向回归通过。engine 全量回归通过（111.505s），cluster smoke `reports/compatibility/p1-cluster-current-continuation148/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation148/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation148/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation148/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 更完整的 View 依赖/metadata handler 矩阵、跨库对象协调、MDL 锁兼容矩阵、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL 边界仍未完成；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 147
 
 - P1-SQL-003 补齐表元数据读取路径：`SHOW CREATE TABLE` 现在对持久表获取会话级共享 MDL；另一连接持有 `LOCK TABLES table WRITE` 时，查询会等待释放，避免专用 SHOW handler 绕过表锁协议；临时表路径保持原有逻辑。
-- 新增 `TestShowCreateTableWaitsForExplicitTableMetadataLock`；先行回归确认旧实现会在锁持有期间直接返回，修复后通过。engine 全量回归通过（111.360s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation154/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation154/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation154/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation154/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestShowCreateTableWaitsForExplicitTableMetadataLock`；先行回归确认旧实现会在锁持有期间直接返回，修复后通过。engine 全量回归通过（111.360s），cluster smoke `reports/compatibility/p1-cluster-current-continuation154/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation154/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation154/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation154/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括其他专用 metadata handler 的完整 MDL 矩阵、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 1011
@@ -225,138 +227,138 @@ P1 items are important for broad MySQL compatibility, query quality, performance
 - P1/P0 客户端元数据补齐 `INFORMATION_SCHEMA.COLUMN_STATISTICS`、`TABLESPACES`、`FILES` 的合法路由和 MySQL 列形状；当前返回明确的空结果集，因为 XMySQL 尚未持久化直方图及通用 tablespace-file 元数据，不将空壳冒充真实统计数据。
 - P1-SQL-001 扩展递归 CTE：`WITH RECURSIVE` 后续普通 CTE 可以消费前面已物化的递归 CTE，例如 `nums -> doubled -> 主查询`；校验逻辑只把实际自引用定义标记为 recursive，避免把 statement-level `RECURSIVE` 错误施加到所有定义。
 - P1-OPT 分区裁剪：同一谓词的 `OR` 分支求并、`AND` 分支求交，并同步 SELECT 候选行裁剪；不支持的表达式继续保守保留全量分区。
-- 回归：`TestInformationSchemaAuxiliaryTablesReturnStableMetadataShapes`、`TestRecursiveCTECompatibilitySupportsDependentNonRecursiveDefinition`、`TestPartitionedBTreeManagerUnionsTopLevelOrRanges`；engine 全量 113.768s、全仓 Go 124.196s；集群 [`reports/compatibility/p1-cluster-current-continuation1011/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1011/cluster-report.json) PASS；发布候选 [`reports/compatibility/release-candidate-current-continuation1011/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1011/release-candidate.json) GO，9/9 checks PASS，Connector/J 139/0/0/0。
+- 回归：`TestInformationSchemaAuxiliaryTablesReturnStableMetadataShapes`、`TestRecursiveCTECompatibilitySupportsDependentNonRecursiveDefinition`、`TestPartitionedBTreeManagerUnionsTopLevelOrRanges`；engine 全量 113.768s、全仓 Go 124.196s；集群 `reports/compatibility/p1-cluster-current-continuation1011/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1011/cluster-report.json`） PASS；发布候选 `reports/compatibility/release-candidate-current-continuation1011/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1011/release-candidate.json`） GO，9/9 checks PASS，Connector/J 139/0/0/0。
 
 ### Continuation 1012
 
 - P1-OPT 分区访问继续支持数值常量 `IN (...)`：RANGE/LIST 分区对每个等值点求并，和已有 `AND` 求交、`OR` 求并组合；包含函数、动态值、类型转换或无法证明的谓词仍全量扫描。
-- 新增 `TestPartitionedBTreeManagerPrunesConstantInValues`；最新 engine 全量 113.768s，集群 [`reports/compatibility/p1-cluster-current-continuation1012/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1012/cluster-report.json) PASS；发布候选 [`reports/compatibility/release-candidate-current-continuation1012/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1012/release-candidate.json) GO，9/9 checks PASS，Connector/J 139/0/0/0。
+- 新增 `TestPartitionedBTreeManagerPrunesConstantInValues`；最新 engine 全量 113.768s，集群 `reports/compatibility/p1-cluster-current-continuation1012/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1012/cluster-report.json`） PASS；发布候选 `reports/compatibility/release-candidate-current-continuation1012/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1012/release-candidate.json`） GO，9/9 checks PASS，Connector/J 139/0/0/0。
 - 仍未完成：完整动态插件生命周期、全量 I_S/P_S、递归 CTE 任意复杂 AST/相关递归、函数和复杂类型分区剪枝、物理分区路由、完整 online DDL/MDL、XA 原生日志与更细权限矩阵及其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 179
 
 - P1-OPT-001 继续补齐外连接表达式推导：LEFT/RIGHT 等值连接现在可识别两侧同形、单侧、确定性的算术连接键（例如 `a.id + 1 = b.id + 1`），将保留侧对该完整表达式的比较/结构化谓词复制到 nullable 侧；含无关列、非确定性/聚合函数和不受支持表达式仍保守跳过。
 - 新增 `TestPredicatePushdownInfersOuterJoinWrappedJoinKeyExpression`，先行验证旧实现无法从表达式连接键推导过滤，修复后计划包与已有外连接结构化谓词回归通过；原始保留侧条件保持不变。
-- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.843s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation179/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation179/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation179/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation179/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.843s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation179/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation179/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation179/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation179/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括通用子查询谓词推导、更广泛 outer-join 表达式/函数推导、并行/异构 row-source 的完整列裁剪、统计采样全覆盖、复杂 SQL AST、触发器跨表副作用/递归依赖的更细 MDL 矩阵、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 180
 
 - P1-OPT-001 继续扩大外连接等值键推导：在算术表达式基础上，现支持白名单内的确定性标量函数包裹连接键（如 `ABS(a.id) = ABS(b.id)`），并可复制保留侧的比较谓词；`RAND` 等非确定性函数、聚合函数和含跨侧/无关列表达式仍明确拒绝。
 - 新增 `TestPredicatePushdownInfersOuterJoinFunctionWrappedJoinKeyExpression` 与 `TestPredicatePushdownRejectsNondeterministicOuterJoinFunctionKey`，先行失败后转绿，覆盖正向推导和安全拒绝边界。
-- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（117.394s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation180/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation180/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation180/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation180/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（117.394s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation180/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation180/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation180/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation180/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括通用子查询谓词推导、更广泛函数/类型和 NULL 敏感表达式推导、并行/异构 row-source 的完整列裁剪、统计采样全覆盖、复杂 SQL AST、触发器跨表副作用/递归依赖的更细 MDL 矩阵、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 181
 
 - P1-OPT-004 补齐索引边界常量表达式：索引条件提取现在可折叠不引用列、无副作用的算术常量（例如 `col1 >= 1 + 2`），再按 `col1 >= 3` 生成索引候选；含列引用、非算术函数或求值错误的表达式仍不折叠。
 - 新增 `TestConstantArithmeticExpressionUsesIndexPushdown`，覆盖先失败后通过的候选生成与折叠值断言。
-- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.903s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation181/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation181/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation181/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation181/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.903s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation181/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation181/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation181/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation181/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更广泛动态/类型转换常量、复杂 index-range partitioning、通用子查询谓词推导、并行/异构 row-source 的完整列裁剪、统计采样全覆盖、复杂 SQL AST、真正 online DDL/多表 DDL 精确语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 183
 
 - P1-OPT-001/P1-SQL-001 继续补齐关联 Apply 推导：INNER/SEMI/ANTI Apply 的等值关联键现在可使用两侧同形、确定性的算术/标量函数表达式（例如 `ABS(left.id) = ABS(right.id)`），把一侧的安全比较谓词复制到另一侧；LEFT Apply 仍保持 nullable-side 禁止推导。
 - 新增 `TestPredicatePushdownInfersApplyFunctionWrappedCorrelation`，先行验证旧实现无法推导函数包裹关联键，修复后与直接列、NULL-safe、嵌套选择条件回归一起通过。
-- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.987s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation183/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation183/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation183/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation183/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.987s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation183/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation183/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation183/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation183/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括通用子查询谓词推导、复杂/多层相关 AST、完整 Apply 语义矩阵、复杂 index-range partitioning、并行/异构 row-source 的完整列裁剪、统计采样全覆盖、真正 online DDL/多表 DDL 精确语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 184
 
 - P1-OPT-002 补齐派生投影的输出列裁剪：当上层 row-source 只请求投影中的部分输出时，当前投影现在会删除未使用的直接/计算表达式，并只向子计划保留实际依赖列；`DISTINCT`、`ORDER BY`、`LIMIT`、`OFFSET` 语义屏障下保持完整投影。
 - 新增 `TestColumnPruningDropsUnusedComputedProjectionOutputs` 与 `TestColumnPruningRetainsDistinctProjectionOutputs`，覆盖计算列血缘和 DISTINCT 保留边界。
-- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.227s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation184/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation184/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation184/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation184/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.227s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation184/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation184/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation184/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation184/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更广泛异构 row-source/复杂输出血缘、复杂 index-range partitioning、通用子查询谓词推导、统计采样全覆盖、复杂 SQL AST、真正 online DDL/多表 DDL 精确语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 182
 
 - P1-OPT-004 继续扩展索引边界常量折叠：索引条件提取现在也支持白名单内确定性标量函数对常量的计算（例如 `col1 >= ABS(-3)`），并复用相同的无列/无副作用/求值成功约束。
 - 新增 `TestConstantScalarFunctionExpressionUsesIndexPushdown`；算术常量、函数常量和既有字面量索引条件回归均通过。
-- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.471s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation182/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation182/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation182/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation182/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：`go test ./server/innodb/plan -count=1` 通过；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.471s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation182/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation182/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation182/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation182/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更广泛动态/类型转换常量、复杂 index-range partitioning、通用子查询谓词推导、并行/异构 row-source 的完整列裁剪、统计采样全覆盖、复杂 SQL AST、真正 online DDL/多表 DDL 精确语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 149
 
 - P1-SQL-003 补齐 `ANALYZE/CHECK/OPTIMIZE TABLE` 专用维护路径的 MDL：维护语句现在先解析全部目标，按稳定顺序获取共享表元数据锁，再执行统计/一致性维护，避免绕过公共 statement lock 协调。
-- 新增 `TestAnalyzeTableWaitsForExplicitTableMetadataLock`；先行回归确认旧实现会直接完成，修复后维护、隐式提交与锁等待矩阵通过。engine 全量回归通过（112.086s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation160/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation160/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation160/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation160/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestAnalyzeTableWaitsForExplicitTableMetadataLock`；先行回归确认旧实现会直接完成，修复后维护、隐式提交与锁等待矩阵通过。engine 全量回归通过（112.086s），cluster smoke `reports/compatibility/p1-cluster-current-continuation160/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation160/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation160/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation160/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括 `REPAIR TABLE`/其他专用 metadata handler 的完整 MDL 矩阵、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 148
 
 - P1-SQL-003 补齐 `DESCRIBE/DESC table` 专用 metadata 路径：持久表现在获取会话级共享 MDL；另一连接持有 `LOCK TABLES table WRITE` 时，描述查询会等待释放；临时表继续沿用原有物理名称解析。
-- 新增 `TestDescribeWaitsForExplicitTableMetadataLock`；先行回归确认旧实现会直接返回，修复后通过。engine 全量回归通过（111.929s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation157/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation157/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation157/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation157/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestDescribeWaitsForExplicitTableMetadataLock`；先行回归确认旧实现会直接返回，修复后通过。engine 全量回归通过（111.929s），cluster smoke `reports/compatibility/p1-cluster-current-continuation157/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation157/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation157/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation157/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括其他专用 metadata handler 的完整 MDL 矩阵、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 150
 
 - P1-SQL-003 补齐已实现存储对象的元数据锁协调：`SHOW CREATE PROCEDURE/FUNCTION/TRIGGER/EVENT` 现在获取共享元数据锁，`CREATE/DROP/ALTER` 对应对象获取 DDL 写锁；另一连接持有同名显式锁时，读取和对象 DDL 都会等待释放，避免存储对象专用路径绕过公共锁协议。
-- 新增 `TestShowCreateStoredObjectWaitsForExplicitMetadataLock` 与 `TestStoredObjectDDLWaitsForExplicitMetadataLock`；先行回归确认旧实现会在锁持有期间直接完成，修复后定向回归通过。engine 全量回归通过（113.035s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation163/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation163/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation163/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation163/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestShowCreateStoredObjectWaitsForExplicitMetadataLock` 与 `TestStoredObjectDDLWaitsForExplicitMetadataLock`；先行回归确认旧实现会在锁持有期间直接完成，修复后定向回归通过。engine 全量回归通过（113.035s），cluster smoke `reports/compatibility/p1-cluster-current-continuation163/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation163/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation163/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation163/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括存储对象引用依赖的完整 MDL 矩阵、`REPAIR TABLE`/其他专用 metadata handler、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 151
 
 - P1-SQL-003 继续补齐专用 metadata handler 的 MDL：`SHOW TABLE STATUS`、`SHOW COLUMNS/FIELDS`、`SHOW FULL COLUMNS/FIELDS` 获取共享表元数据锁；`SHOW PROCEDURE STATUS`、`SHOW EVENT(S)`、`SHOW TRIGGERS` 对已实现存储对象获取共享对象锁，并按稳定顺序避免多对象读取死锁。
-- 新增 `TestShowTableStatusWaitsForExplicitTableMetadataLock`、`TestShowColumnsWaitsForExplicitTableMetadataLock`、`TestShowFullColumnsWaitsForExplicitTableMetadataLock` 与 `TestShowRoutineStatusWaitsForExplicitMetadataLock`；同时修复 `SHOW COLUMNS` 对真实持久化 `.frm` 元数据的读取优先级。专项目标回归通过，engine 全量回归通过（113.590s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation164/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation164/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation164/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation164/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestShowTableStatusWaitsForExplicitTableMetadataLock`、`TestShowColumnsWaitsForExplicitTableMetadataLock`、`TestShowFullColumnsWaitsForExplicitTableMetadataLock` 与 `TestShowRoutineStatusWaitsForExplicitMetadataLock`；同时修复 `SHOW COLUMNS` 对真实持久化 `.frm` 元数据的读取优先级。专项目标回归通过，engine 全量回归通过（113.590s），cluster smoke `reports/compatibility/p1-cluster-current-continuation164/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation164/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation164/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation164/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括 `REPAIR TABLE` 的 InnoDB 语义、存储对象引用依赖的完整 MDL 矩阵、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 152
 
 - 明确 `REPAIR TABLE` 的 InnoDB 边界：已实现的 InnoDB 路径现在返回可识别的“不支持 repair”错误，而不是落到通用 `unsupported statement type`；`CHECK/ANALYZE/OPTIMIZE TABLE` 既有执行路径保持不变。该行为符合 MySQL 对 InnoDB 不提供 REPAIR 的边界。
-- 新增 `TestRepairTableReportsInnoDBUnsupported`；engine 全量回归通过（113.197s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation165/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation165/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation165/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation165/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestRepairTableReportsInnoDBUnsupported`；engine 全量回归通过（113.197s），cluster smoke `reports/compatibility/p1-cluster-current-continuation165/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation165/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation165/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation165/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括 MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、存储对象引用依赖的完整 MDL 矩阵、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 153
 
 - P1-SQL-003 继续补齐存储对象执行路径的 MDL：顶层 `CALL procedure` 与存储函数 `SELECT function(...)` 在读取持久化定义前获取共享对象锁；另一连接持有同名对象显式锁时，例程执行等待释放，避免执行路径绕过对象元数据协议。
-- 新增 `TestCallStoredObjectWaitsForExplicitMetadataLock` 与 `TestStoredFunctionCallWaitsForExplicitMetadataLock`；定向回归通过，engine 全量回归通过（118.962s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation166/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation166/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation166/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation166/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestCallStoredObjectWaitsForExplicitMetadataLock` 与 `TestStoredFunctionCallWaitsForExplicitMetadataLock`；定向回归通过，engine 全量回归通过（118.962s），cluster smoke `reports/compatibility/p1-cluster-current-continuation166/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation166/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation166/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation166/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括存储对象内部嵌套调用/触发器依赖的完整锁矩阵、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 154
 
 - P1-SQL-003 补齐 `INFORMATION_SCHEMA.ROUTINES/TRIGGERS/EVENTS` 的对象级 MDL：这些查询现在在扫描持久化对象定义前按稳定顺序获取共享对象锁，锁等待错误向上层返回；不再绕过 `SHOW ... STATUS` 与 `SHOW CREATE` 已使用的对象锁协议。
-- 新增 `TestInformationSchemaRoutinesWaitsForExplicitMetadataLock`；定向回归通过，engine 全量回归通过（110.508s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation167/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation167/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation167/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation167/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestInformationSchemaRoutinesWaitsForExplicitMetadataLock`；定向回归通过，engine 全量回归通过（110.508s），cluster smoke `reports/compatibility/p1-cluster-current-continuation167/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation167/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation167/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation167/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括存储对象触发器执行期/内部嵌套调用的完整锁矩阵、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 155
 
 - P1-SQL-003 继续补齐 `INFORMATION_SCHEMA.PARAMETERS` 的对象级 MDL：参数元数据扫描现在在读取 procedure/function 持久化定义前按稳定顺序获取共享对象锁，锁等待错误向上层返回。
-- 新增 `TestInformationSchemaParametersWaitsForExplicitMetadataLock`；定向回归通过，engine 全量回归通过（114.545s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation168/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation168/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation168/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation168/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestInformationSchemaParametersWaitsForExplicitMetadataLock`；定向回归通过，engine 全量回归通过（114.545s），cluster smoke `reports/compatibility/p1-cluster-current-continuation168/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation168/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation168/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation168/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括存储对象触发器执行期/内部嵌套调用的完整锁矩阵、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、跨库对象协调、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 156
 
 - P1-SQL-003 补齐两项存储对象依赖边界：跨 schema 的 `CREATE VIEW` 源表依赖现在参与递归共享 MDL；嵌套 `CALL` 在进入被调用 procedure 前也获取对应对象共享锁，不再只依赖顶层 procedure 的锁。
-- 新增 `TestCreateViewWaitsForCrossDatabaseSourceMetadataLock` 与 `TestNestedCallStoredObjectWaitsForExplicitMetadataLock`；专项回归通过，engine 全量回归通过（115.386s），cluster smoke [`reports/compatibility/p1-cluster-current-continuation169/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation169/cluster-report.json) 为 `PASS`。
-- 发布候选 [`reports/compatibility/release-candidate-current-continuation169/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation169/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 新增 `TestCreateViewWaitsForCrossDatabaseSourceMetadataLock` 与 `TestNestedCallStoredObjectWaitsForExplicitMetadataLock`；专项回归通过，engine 全量回归通过（115.386s），cluster smoke `reports/compatibility/p1-cluster-current-continuation169/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation169/cluster-report.json`） 为 `PASS`。
+- 发布候选 `reports/compatibility/release-candidate-current-continuation169/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation169/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括触发器执行期对象锁的完整矩阵、复杂跨库/循环 View 依赖、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 170
 
 - P1-SQL-003 补齐触发器执行期的对象级 MDL：storage-integrated INSERT/UPDATE/DELETE 在解析目标表后，按稳定顺序对该表全部已持久化 Trigger 获取共享对象锁，并持有到 AFTER Trigger 副作用完成；另一连接持有 Trigger 对象写锁时，DML 会等待释放，避免执行期间 DROP/ALTER TRIGGER 与触发器定义读取竞态。
 - 新增 `TestDMLWaitsForExplicitTriggerMetadataLock`；专项回归通过，证明 `LOCK TABLES app.trigger_lock_before WRITE` 会阻塞目标 INSERT，释放后 INSERT 和 BEFORE Trigger 改写均成功。`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.758s）。
-- 本轮验证：集群 smoke [`reports/compatibility/p1-cluster-current-continuation170/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation170/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation170/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation170/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：集群 smoke `reports/compatibility/p1-cluster-current-continuation170/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation170/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation170/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation170/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括触发器跨表副作用/递归触发器与更细锁兼容矩阵、复杂跨库/循环 View 依赖、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 171
 
 - P1-SQL-003 收口循环 View 依赖：`CREATE/ALTER/CREATE OR REPLACE VIEW` 在获取目标 View DDL 写锁前先递归解析源 View 依赖；检测到自引用或多级循环立即返回明确错误，避免通用语句读锁与目标 View 写锁形成约 50 秒等待超时。
 - 新增 `TestCreateOrReplaceViewRejectsDependencyCycle`；循环检测修复后，自引用 View、跨 schema 源依赖和嵌套 View 源锁专项回归通过。`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（114.881s）。
-- 本轮验证：集群 smoke [`reports/compatibility/p1-cluster-current-continuation171/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation171/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation171/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation171/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：集群 smoke `reports/compatibility/p1-cluster-current-continuation171/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation171/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation171/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation171/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更复杂 View AST/跨库循环锁兼容矩阵、触发器跨表副作用/递归触发器、更细 MDL 锁模式、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 172
 
 - P1-SQL-003 补齐触发器失败语义：AFTER INSERT/UPDATE/DELETE 现在建立触发器级原子日志边界；触发器失败会补偿基础行写入和触发器副作用，递归触发器链会在进入重复 frame 前返回明确错误并回滚本次 DML。
 - 新增 `TestAfterTriggerRejectsRecursiveTriggerCycle` 与 `TestAfterUpdateAndDeleteTriggerFailuresRestoreBaseRows`，并强化 `TestAfterTriggerRunsAtPostWriteBoundaryAndRejectsNewMutation` 的副作用回滚断言；触发器递归、UPDATE/DELETE 补偿和 INSERT 副作用回滚专项回归通过。`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（114.996s）。
-- 本轮验证：集群 smoke [`reports/compatibility/p1-cluster-current-continuation172/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation172/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation172/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation172/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
+- 本轮验证：集群 smoke `reports/compatibility/p1-cluster-current-continuation172/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation172/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation172/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation172/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
 - 仍未完成的边界包括更复杂 View AST/跨库循环锁兼容矩阵、更细触发器跨表锁模式、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 1058
@@ -451,7 +453,7 @@ P1 items are important for broad MySQL compatibility, query quality, performance
 ### Continuation 217
 
 - P1-SQL/Optimizer：普通 SELECT 的 schema 限定符现在贯穿手工 UnifiedExecutor、SelectExecutor JOIN 和 PlanBuilder；优化器计划优先按 `schema.table` 查询，并兼容仅支持裸表名的旧 metadata provider。新增 qualified table plan、UnifiedExecutor 和兼容元数据回归。
-- 本轮验证：plan 全量通过；engine 全量 `go test ./server/innodb/engine -count=1 -timeout 30m` 通过（136.213s）；串行全仓 `go test -p 1 ./... -count=1 -timeout 35m` 通过（engine 139.125s，integration 0.801s，manager 8.218s，net 7.534s，metrics 0.381s，protocol 0.551s，replication 1.910s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation217/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation217/cluster-report.json) 为 `PASS`。
+- 本轮验证：plan 全量通过；engine 全量 `go test ./server/innodb/engine -count=1 -timeout 30m` 通过（136.213s）；串行全仓 `go test -p 1 ./... -count=1 -timeout 35m` 通过（engine 139.125s，integration 0.801s，manager 8.218s，net 7.534s，metrics 0.381s，protocol 0.551s，replication 1.910s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation217/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation217/cluster-report.json`） 为 `PASS`。
 - 仍未完成：复杂 View AST/跨库循环依赖与完整 MDL、完整 I_S/P_S 运行时保真度、XA/binlog 官方 MySQL 双向互操作、完整非 Connector/J 客户端矩阵、剩余复杂优化器/SQL、online DDL 和 P3/P4；FULLTEXT 与非 InnoDB 引擎/REPAIR 明确不纳入当前范围。
 
 ### Continuation 178
@@ -479,68 +481,68 @@ P1 items are important for broad MySQL compatibility, query quality, performance
 
 - P1-OPT-004 继续补齐常量类型转换边界：索引条件提取现在会折叠不引用行列的确定性 `CAST`/`CONVERT` 常量表达式，例如 `col1 >= CAST('42' AS SIGNED)` 可生成可下推的 `col1 >= 42` 条件；含列、随机或时间函数仍保守拒绝。
 - 新增 `TestConstantCastExpressionUsesIndexPushdown`，并通过计划包全量回归；全仓 `go test ./... -count=1 -timeout 30m` 通过，engine 回归通过（118.730s）。
-- 本轮门禁：集群 smoke [`reports/compatibility/p1-cluster-current-continuation185/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation185/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation185/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation185/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮门禁：集群 smoke `reports/compatibility/p1-cluster-current-continuation185/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation185/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation185/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation185/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更广泛的动态/类型转换常量、复杂 index-range 分区、异构 row-source 完整列裁剪、通用子查询谓词推导、更复杂 View/触发器 MDL、真正 online DDL/多表 DDL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 200
 
 - P1-SQL-001 补齐嵌套派生表中的混合集合表达式：普通派生表内再嵌套的 `INTERSECT/EXCEPT` 现在递归先物化最内层集合结果，再逐层按内层/外层 SELECT 顺序应用投影、过滤、排序和分页；新增 `TestNestedDerivedTableSupportsMixedSetExpression` 与 `TestDeeplyNestedDerivedTableSupportsMixedSetExpression`，避免落回 `unsupported derived table set operation` 或解析失败。
-- 本轮验证：复杂 SELECT/派生表/相关子查询/CTE 专项通过；全仓 `go test ./... -count=1 -timeout 30m` 通过，engine 121.741s；集群 smoke [`reports/compatibility/p1-cluster-current-continuation200/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation200/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation200/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation200/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
+- 本轮验证：复杂 SELECT/派生表/相关子查询/CTE 专项通过；全仓 `go test ./... -count=1 -timeout 30m` 通过，engine 121.741s；集群 smoke `reports/compatibility/p1-cluster-current-continuation200/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation200/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation200/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation200/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
 - 仍未完成的边界包括更深层/任意 AST 组合的通用子查询执行、复杂 index-range 分区、异构 row-source 完整列裁剪、统计采样全覆盖、复杂 View/触发器 MDL、真正 online DDL/多表 DDL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 201
 
 - P1-SQL-001 继续补齐嵌套混合集合的 JOIN 边界：每一层物化派生结果如果带有 JOIN，现在转入既有物化派生 JOIN 执行器，保留外表列、ON 条件和排序语义；新增 JOIN 回归并通过。
-- 本轮验证：engine 全包 `go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.611s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation201/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation201/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation201/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation201/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
+- 本轮验证：engine 全包 `go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.611s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation201/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation201/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation201/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation201/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
 - 仍未完成的边界包括更深层/任意 AST 组合的通用子查询执行、复杂 index-range 分区、异构 row-source 完整列裁剪、统计采样全覆盖、复杂 View/触发器 MDL、真正 online DDL/多表 DDL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 186
 
 - P1-OPT-004 继续补齐结构化范围条件：`BETWEEN` 的上下界现在复用确定性常量表达式折叠，算术或 `CAST/CONVERT` 边界可生成精确的下界/上界索引条件；非确定性或含行列依赖的边界仍不下推。
 - 新增 `TestStructuredRangeWithConstantExpressionsUsesIndexes`，验证 `BETWEEN (2 + 3) AND CAST('20' AS SIGNED)` 生成 `5`/`20` 两个范围条件；计划包与 engine 全量回归通过（116.471s）。
-- 本轮门禁：集群 smoke [`reports/compatibility/p1-cluster-current-continuation186/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation186/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation186/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation186/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮门禁：集群 smoke `reports/compatibility/p1-cluster-current-continuation186/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation186/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation186/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation186/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更广泛动态/类型转换常量、复杂 index-range 分区、通用子查询谓词推导、异构 row-source 完整列裁剪、复杂 SQL AST、真正 online DDL/多表 DDL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 190
 
 - P1-OPT-005/P1-OPT-004 继续补齐确定性函数常量：`MD5/SHA/SHA2/CRC32/INET_*`、UUID 编解码和 Base64/HEX 等纯输入函数现在可参与索引常量折叠；`UUID()`、`RAND()`、时间/会话函数仍明确排除。
 - 新增 `TestConstantDigestFunctionExpressionUsesIndexPushdown`，验证 `col1 = MD5('abc')` 生成可下推的摘要等值条件；计划包与 engine 全量回归通过（117.292s）。
-- 本轮门禁：集群 smoke [`reports/compatibility/p1-cluster-current-continuation190/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation190/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation190/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation190/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮门禁：集群 smoke `reports/compatibility/p1-cluster-current-continuation190/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation190/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation190/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation190/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括通用子查询谓词推导、复杂 index-range 分区、异构 row-source 完整列裁剪、复杂 SQL AST、真正 online DDL/多表 DDL、触发器跨表副作用/递归依赖的完整 MDL 矩阵；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 189
 
 - P1-OPT-004 继续补齐确定性日期函数常量：`YEAR/MONTH/DAY/.../DATE_FORMAT/TIME_FORMAT/STR_TO_DATE` 等无会话状态函数现在可参与常量索引边界折叠；时间、随机、会话读取函数仍不在白名单。
 - 新增 `TestConstantDateFunctionExpressionUsesIndexPushdown`，验证 `DATE_FORMAT('2024-01-15','%Y-%m-%d')` 生成可下推的字符串索引边界；计划包与 engine 全量回归通过（117.825s）。
-- 本轮门禁：集群 smoke [`reports/compatibility/p1-cluster-current-continuation189/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation189/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation189/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation189/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮门禁：集群 smoke `reports/compatibility/p1-cluster-current-continuation189/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation189/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation189/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation189/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更广泛动态/类型转换常量、复杂 index-range 分区、通用子查询谓词推导、异构 row-source 完整列裁剪、复杂 SQL AST、真正 online DDL/多表 DDL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 188
 
 - P1-OPT-004 继续补齐常量边界表达式：无行列依赖的确定性比较/逻辑表达式和 `CASE` 分支现在可折叠为索引边界；求值失败、含列或会话/时间/随机函数的表达式仍拒绝下推。
 - 新增 `TestConstantCaseExpressionUsesIndexPushdown`，验证 `col1 >= CASE WHEN 1 = 1 THEN 7 ELSE 8 END` 生成可下推的 `col1 >= 7`；计划包与 engine 全量回归通过（115.428s）。
-- 本轮门禁：集群 smoke [`reports/compatibility/p1-cluster-current-continuation188/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation188/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation188/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation188/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮门禁：集群 smoke `reports/compatibility/p1-cluster-current-continuation188/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation188/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation188/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation188/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更广泛动态/类型转换常量、复杂 index-range 分区、通用子查询谓词推导、异构 row-source 完整列裁剪、复杂 SQL AST、真正 online DDL/多表 DDL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 187
 
 - P1-OPT-004 继续补齐索引列表常量：`IN` 列表中的算术/`CAST` 等表达式只要全部为确定性无行列依赖表达式，现在会折叠为常量列表并走索引下推；混入列引用或不确定函数时仍保守回退。
 - 新增 `TestConstantExpressionTupleUsesInIndexPushdown`，验证 `col1 IN (2 + 3, CAST('20' AS SIGNED))` 生成可下推的 `(5, 20)` 列表；计划包与 engine 全量回归通过（115.915s）。
-- 本轮门禁：集群 smoke [`reports/compatibility/p1-cluster-current-continuation187/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation187/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation187/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation187/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮门禁：集群 smoke `reports/compatibility/p1-cluster-current-continuation187/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation187/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation187/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation187/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更广泛动态/类型转换常量、复杂 index-range 分区、通用子查询谓词推导、异构 row-source 完整列裁剪、复杂 SQL AST、真正 online DDL/多表 DDL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 178
 
 - P1-SEC-001/P1-SQL-003 补齐表级 `TRIGGER` 权限：Trigger DDL、`SHOW CREATE TRIGGER`、`SHOW TRIGGERS` 与 `INFORMATION_SCHEMA.TRIGGERS` 现在按触发器所属表检查 `TRIGGER`，同时保留数据库级 `schema.*` 授权和无权限隐藏/拒绝语义。
 - 新增 `TestTriggerOperationsAcceptTableScopedTriggerPrivilege`，覆盖表级授权下的创建、SHOW、`INFORMATION_SCHEMA` 查询和删除；原有数据库级权限矩阵保持通过。
-- 本轮验证：`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.200s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation178/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation178/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation178/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation178/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.200s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation178/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation178/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation178/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation178/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括触发器跨表副作用/递归依赖的更细 MDL 矩阵、更复杂 View AST/跨库循环锁兼容矩阵、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 176
 
 - P1-SQL-005 补齐自引用外键边界：CREATE TABLE 现在允许引用自身已定义的主键/唯一键，并校验自引用列存在、类型兼容和父侧索引覆盖；随后 `TRUNCATE` 仍按 MySQL 语义返回 `ER_TRUNCATE_ILLEGAL_FK`（1701/42000）。
 - 新增 `TestTruncateSelfReferencingTableIsRejected`；自引用外键 CREATE/TRUNCATE、普通父表引用和错误码专项回归通过。`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（115.496s）。
-- 本轮验证：集群 smoke [`reports/compatibility/p1-cluster-current-continuation176/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation176/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation176/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation176/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
+- 本轮验证：集群 smoke `reports/compatibility/p1-cluster-current-continuation176/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation176/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation176/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation176/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
 - 仍未完成的边界包括更复杂 View AST/跨库循环锁兼容矩阵、更细触发器跨表锁模式、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 1046
@@ -619,7 +621,7 @@ P1 items are important for broad MySQL compatibility, query quality, performance
 
 - P1-SQL-001：递归 CTE 主查询现在支持 CTE 与多张基表组成的嵌套 JOIN 链；单列/多列 CTE 均复用物化派生 JOIN 执行器，保留 ON/WHERE、外连接 NULL、投影、排序和分页语义。
 - 新增 `TestRecursiveCTECompatibilitySupportsMainQueryJoinChainWithBaseTables`；旧实现先复现 `unsupported FROM expression`，修复后通过。engine 全量、全仓 Go、集群 smoke 和 Connector/J 发布候选均重新验证。
-- fresh 证据：engine 117.825s、全仓 engine 123.488s；集群 [`reports/compatibility/p1-cluster-current-continuation214/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation214/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation214/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation214/release-candidate.json) 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
+- fresh 证据：engine 117.825s、全仓 engine 123.488s；集群 `reports/compatibility/p1-cluster-current-continuation214/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation214/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation214/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation214/release-candidate.json`） 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
 
 ### Continuation 216
 
@@ -631,224 +633,224 @@ P1 items are important for broad MySQL compatibility, query quality, performance
 ### Continuation 216
 
 - P1 XA：`XA RECOVER CONVERT XID` 已支持；保留 `XA_RECOVER_ADMIN` 权限门槛，`data` 返回 XID 字节拼接后的十六进制文本。
-- 回归与证据：engine 118.928s、全仓 engine 123.084s；集群 [`reports/compatibility/p1-cluster-current-continuation1001/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1001/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation1001/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1001/release-candidate.json) 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
+- 回归与证据：engine 118.928s、全仓 engine 123.084s；集群 `reports/compatibility/p1-cluster-current-continuation1001/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1001/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation1001/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1001/release-candidate.json`） 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
 - 仍未完成：XA 原生二进制日志/更细权限矩阵、完整 online DDL/MDL、全量 I_S/P_S、通用复杂 SQL AST、物理分区路由、真正多引擎 REPAIR TABLE 和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 218
 
 - P1-SQL-001：同一个递归 CTE 现在可以在最终查询中用不同别名被引用两次，支持自连接、ON 条件、WHERE 过滤、ORDER BY 和 LIMIT；物化结果按每个别名挂载到派生 JOIN 执行器，避免重复执行递归成员。
-- 新增 `TestRecursiveCTECompatibilitySupportsMainQuerySelfJoin`；旧实现先返回 `recursive CTE main query has unsupported FROM expression`，修复后通过。engine 115.353s、全仓 engine 130.123s；集群 [`reports/compatibility/p1-cluster-current-continuation1003/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1003/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation1003/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1003/release-candidate.json) 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
+- 新增 `TestRecursiveCTECompatibilitySupportsMainQuerySelfJoin`；旧实现先返回 `recursive CTE main query has unsupported FROM expression`，修复后通过。engine 115.353s、全仓 engine 130.123s；集群 `reports/compatibility/p1-cluster-current-continuation1003/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1003/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation1003/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1003/release-candidate.json`） 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
 - 仍未完成：递归 CTE 更复杂的多层/任意 AST 组合、通用相关子查询谓词推导、复杂 index-range partitioning、完整 online DDL/MDL、全量 I_S/P_S、XA 原生二进制日志/更细权限矩阵、物理分区路由和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 220
 
 - P1-SQL-003/P0-Connector.J：`SHOW PLUGINS` 现在返回 MySQL 六列结果形状（`Name/Status/Type/Library/License/Load_option`），暴露当前 InnoDB 与认证插件，并支持 `LIKE` 过滤；此前 parser 虽可识别语句，但执行器返回 `unsupported SHOW type: plugins`。
-- 新增 `TestXMySQLExecutor_ShowPluginsReturnsBuiltinsAndSupportsLike`；engine 114.747s、全仓 engine 120.322s；集群 [`reports/compatibility/p1-cluster-current-continuation1005/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1005/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation1005/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1005/release-candidate.json) 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
+- 新增 `TestXMySQLExecutor_ShowPluginsReturnsBuiltinsAndSupportsLike`；engine 114.747s、全仓 engine 120.322s；集群 `reports/compatibility/p1-cluster-current-continuation1005/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1005/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation1005/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1005/release-candidate.json`） 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
 - 仍未完成：更完整的插件动态装载/卸载生命周期、递归 CTE 更复杂的多层/任意 AST 组合、通用相关子查询谓词推导、复杂 index-range partitioning、完整 online DDL/MDL、全量 I_S/P_S、XA 原生二进制日志/更细权限矩阵、物理分区路由和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 221
 
 - P1/客户端元数据：补齐 `SHOW OPEN TABLES`，并覆盖 parser 的 `SHOW OPEN SCHEMAS` 别名；返回 MySQL 四列 `Database/Table/In_use/Name_locked`，支持 `FROM/IN` 和 `LIKE`。
 - 结果来源为当前会话可见的持久化 `.frm` 表与视图元数据；由于没有 MySQL table-cache 计数器，`In_use` 与 `Name_locked` 明确为 0。
-- 新增 `TestXMySQLExecutor_ShowOpenTablesReturnsVisibleTablesAndSupportsLike`；engine 115.003s、全仓 Go 119.257s；集群 [`reports/compatibility/p1-cluster-current-continuation1006/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1006/cluster-report.json) PASS；发布候选 [`reports/compatibility/release-candidate-current-continuation1006/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1006/release-candidate.json) GO，9/9 checks PASS，Connector/J 139/0/0/0。
+- 新增 `TestXMySQLExecutor_ShowOpenTablesReturnsVisibleTablesAndSupportsLike`；engine 115.003s、全仓 Go 119.257s；集群 `reports/compatibility/p1-cluster-current-continuation1006/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1006/cluster-report.json`） PASS；发布候选 `reports/compatibility/release-candidate-current-continuation1006/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1006/release-candidate.json`） GO，9/9 checks PASS，Connector/J 139/0/0/0。
 
 ### Continuation 222
 
 - P1/客户端元数据：补齐 `SHOW STORAGE ENGINES` 执行路由，复用已验证的 `SHOW ENGINES` 六列结果形状和 InnoDB 能力声明。
-- 新增 `TestXMySQLExecutor_ShowStorageEnginesUsesShowEnginesShape`；fresh engine 113.306s、全仓 Go 120.062s；集群 [`reports/compatibility/p1-cluster-current-continuation1007/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1007/cluster-report.json) PASS；发布候选 [`reports/compatibility/release-candidate-current-continuation1007/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1007/release-candidate.json) GO，9/9 checks PASS，Connector/J 139/0/0。
+- 新增 `TestXMySQLExecutor_ShowStorageEnginesUsesShowEnginesShape`；fresh engine 113.306s、全仓 Go 120.062s；集群 `reports/compatibility/p1-cluster-current-continuation1007/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1007/cluster-report.json`） PASS；发布候选 `reports/compatibility/release-candidate-current-continuation1007/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1007/release-candidate.json`） GO，9/9 checks PASS，Connector/J 139/0/0。
 - 仍未完成：真实动态插件装载/卸载生命周期、SHOW OPEN TABLES 的 table-cache 使用计数、递归 CTE 更复杂的多层/任意 AST 组合、通用相关子查询谓词推导、复杂 index-range partitioning、完整 online DDL/MDL、全量 I_S/P_S、XA 原生二进制日志/更细权限矩阵、物理分区路由和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 223
 
 - P1-SQL-001：多个独立递归 CTE 的最终查询现在支持与普通持久表混合组成嵌套 JOIN；CTE 结果通过派生 JOIN 执行器注入，普通表仍走 storage-integrated 路径。
-- 新增 `TestRecursiveCTECompatibilitySupportsIndependentDefinitionsJoinedWithBaseTable`；旧实现先返回 `multiple recursive CTE join source is unsupported`，修复后通过。engine 114.466s、全仓 Go 119.903s；集群 [`reports/compatibility/p1-cluster-current-continuation1008/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1008/cluster-report.json) PASS；发布候选 [`reports/compatibility/release-candidate-current-continuation1008/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1008/release-candidate.json) GO，9/9 checks PASS，Connector/J 139/0/0。
+- 新增 `TestRecursiveCTECompatibilitySupportsIndependentDefinitionsJoinedWithBaseTable`；旧实现先返回 `multiple recursive CTE join source is unsupported`，修复后通过。engine 114.466s、全仓 Go 119.903s；集群 `reports/compatibility/p1-cluster-current-continuation1008/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1008/cluster-report.json`） PASS；发布候选 `reports/compatibility/release-candidate-current-continuation1008/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1008/release-candidate.json`） GO，9/9 checks PASS，Connector/J 139/0/0。
 - 仍未完成：递归 CTE 更复杂的多层/任意 AST、相关子查询通用谓词推导、复杂 index-range partitioning、完整 online DDL/MDL、全量 I_S/P_S、XA 原生二进制日志/更细权限矩阵、物理分区路由、动态插件生命周期和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 224
 
 - P1-SYS/I_S：新增 `INFORMATION_SCHEMA.PLUGINS` 路由，返回 MySQL 14 列结果形状；支持列投影及 `PLUGIN_NAME`、`PLUGIN_STATUS`、`PLUGIN_TYPE`、`LOAD_OPTION` 的等值/LIKE 过滤，内置插件与 `SHOW PLUGINS` 对齐。
-- 新增 `TestXMySQLExecutor_InformationSchemaPluginsSupportsProjectionAndFilter`；旧路径先落入普通 SELECT 并触发空指针，修复后通过。engine 114.283s、全仓 Go 123.039s；集群 [`reports/compatibility/p1-cluster-current-continuation1009/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1009/cluster-report.json) PASS；发布候选 [`reports/compatibility/release-candidate-current-continuation1009/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1009/release-candidate.json) GO，9/9 checks PASS，Connector/J 139/0/0。
+- 新增 `TestXMySQLExecutor_InformationSchemaPluginsSupportsProjectionAndFilter`；旧路径先落入普通 SELECT 并触发空指针，修复后通过。engine 114.283s、全仓 Go 123.039s；集群 `reports/compatibility/p1-cluster-current-continuation1009/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1009/cluster-report.json`） PASS；发布候选 `reports/compatibility/release-candidate-current-continuation1009/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1009/release-candidate.json`） GO，9/9 checks PASS，Connector/J 139/0/0。
 - 仍未完成：动态插件装载/卸载生命周期、完整 I_S/P_S 表覆盖、递归 CTE 更复杂的多层/任意 AST、相关子查询通用谓词推导、复杂 index-range partitioning、完整 online DDL/MDL、XA 原生二进制日志/更细权限矩阵、物理分区路由和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 225
 
 - P1-OPT/分区访问：分区路由对多个同一分区表达式的常量范围谓词求交，`id >= 100 AND id < 200` 可只保留命中的 RANGE 分区；无法证明的谓词保守保留全部分区，DML 候选行裁剪同步该逻辑。
-- 新增 `TestPartitionedBTreeManagerIntersectsMultipleConstantRanges`；engine 118.512s、全仓 Go 122.137s；集群 [`reports/compatibility/p1-cluster-current-continuation1010/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1010/cluster-report.json) PASS；发布候选 [`reports/compatibility/release-candidate-current-continuation1010/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1010/release-candidate.json) GO，9/9 checks PASS，Connector/J 139/0/0。
+- 新增 `TestPartitionedBTreeManagerIntersectsMultipleConstantRanges`；engine 118.512s、全仓 Go 122.137s；集群 `reports/compatibility/p1-cluster-current-continuation1010/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1010/cluster-report.json`） PASS；发布候选 `reports/compatibility/release-candidate-current-continuation1010/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1010/release-candidate.json`） GO，9/9 checks PASS，Connector/J 139/0/0。
 - 仍未完成：更复杂表达式/OR/函数分区剪枝、复杂 index-range partitioning 的完整类型矩阵、动态插件生命周期、完整 I_S/P_S、递归 CTE 任意 AST、相关子查询通用谓词推导、完整 online DDL/MDL、XA 原生二进制日志/更细权限矩阵和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 219
 
 - P1-SQL-001：多个独立递归 CTE 现在支持三路及更深的嵌套 INNER JOIN 物化，统一复用派生 JOIN 执行器；原有两路 CTE JOIN、聚合、排序和别名语义保持兼容。
-- 新增 `TestRecursiveCTECompatibilitySupportsThreeIndependentDefinitionsInJoinChain`；旧实现先返回 `multiple recursive CTE join source is unsupported`，修复后通过。engine 117.434s、全仓 engine 131.548s；集群 [`reports/compatibility/p1-cluster-current-continuation1004/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1004/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation1004/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1004/release-candidate.json) 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
+- 新增 `TestRecursiveCTECompatibilitySupportsThreeIndependentDefinitionsInJoinChain`；旧实现先返回 `multiple recursive CTE join source is unsupported`，修复后通过。engine 117.434s、全仓 engine 131.548s；集群 `reports/compatibility/p1-cluster-current-continuation1004/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1004/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation1004/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1004/release-candidate.json`） 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
 - 仍未完成：递归 CTE 更复杂的多层/任意 AST 组合、通用相关子查询谓词推导、复杂 index-range partitioning、完整 online DDL/MDL、全量 I_S/P_S、XA 原生二进制日志/更细权限矩阵、物理分区路由和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 217
 
 - P1 XA：`XA BEGIN xid` 现在归一化到既有 `XA START` 状态机，支持 BEGIN、END、COMMIT ONE PHASE 的完整事务路径；新增 `TestParseXAStatementSupportsBasicXIDForms` 与 `TestXACompatibilitySupportsBeginAlias`，旧实现先将 BEGIN 判为 unsupported，修复后提交并校验数据成功。
-- fresh 验证：engine 116.848s、全仓 engine 126.303s；集群 [`reports/compatibility/p1-cluster-current-continuation1002/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1002/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation1002/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1002/release-candidate.json) 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
+- fresh 验证：engine 116.848s、全仓 engine 126.303s；集群 `reports/compatibility/p1-cluster-current-continuation1002/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1002/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation1002/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1002/release-candidate.json`） 为 `GO`，9/9 checks PASS，Connector/J 139/0/0/0，Maven BUILD SUCCESS。
 - 仍未完成：XA 原生二进制日志/更细权限矩阵、完整 online DDL/MDL、全量 I_S/P_S、通用复杂 SQL AST、物理分区路由、真正多引擎 REPAIR TABLE 和其他 P1/P3/P4 高级语义；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 175
 
 - P1-SQL-005 完善 `TRUNCATE TABLE` 外键错误契约：被外键引用的父表在 `FOREIGN_KEY_CHECKS=1` 时返回 MySQL `ER_TRUNCATE_ILLEGAL_FK`（1701/42000），而不是普通文本错误；关闭该会话开关时仍允许执行。
 - `TestTruncateReferencedParentTableIsRejected` 现在同时校验原数据保留与 errno 1701；`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.529s）。
-- 本轮验证：集群 smoke [`reports/compatibility/p1-cluster-current-continuation175/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation175/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation175/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation175/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
+- 本轮验证：集群 smoke `reports/compatibility/p1-cluster-current-continuation175/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation175/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation175/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation175/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
 - 仍未完成的边界包括更复杂 View AST/跨库循环锁兼容矩阵、更细触发器跨表锁模式、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 174
 
 - P1-SQL-005 补齐 `TRUNCATE TABLE` 的外键依赖边界：`FOREIGN_KEY_CHECKS=1` 时，存在子表外键引用的父表不能被 TRUNCATE，且原表数据保持不变；关闭该会话开关时保留导入/重建场景的放行语义。
 - 新增 `TestTruncateReferencedParentTableIsRejected`；外键 TRUNCATE 专项与 `TRUNCATE` 原有元数据重建回归通过。`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.689s）。
-- 本轮验证：集群 smoke [`reports/compatibility/p1-cluster-current-continuation174/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation174/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation174/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation174/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
+- 本轮验证：集群 smoke `reports/compatibility/p1-cluster-current-continuation174/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation174/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation174/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation174/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
 - 仍未完成的边界包括更复杂 View AST/跨库循环锁兼容矩阵、更细触发器跨表锁模式、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 1015
 
 - P1/客户端元数据继续收口：`SHOW OPEN TABLES` 的 `In_use`/`Name_locked` 不再固定返回 `0,0`；执行器现在从当前 MDL 协调器快照投影已授予锁、等待状态和写模式，覆盖同一连接持有 `LOCK TABLES ... WRITE` 时的实时兼容视图。该实现明确是锁支持的兼容视图，不宣称复制 MySQL 私有 table-cache 内部计数。
 - 新增 `TestXMySQLExecutor_ShowOpenTablesProjectsLiveLockUsage`；验证持锁时返回 `app/users/1/1`，解锁后恢复 `0/0`。定向 SHOW 测试通过；engine 全包 116.529s；全仓 Go `go test ./... -count=1 -timeout 30m` 通过（engine 121.535s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1015/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1015/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1015/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1015/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:15。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1015/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1015/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1015/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1015/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:15。
 - 仍未完成的边界：完整 table-cache 私有计数、复杂分区表达式/类型转换与物理路由覆盖、`NOT BETWEEN` 等更广区间推导、任意复杂递归/相关 SQL AST、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1016
 
 - P1/分区优化：数值 RANGE 分区支持安全的常量 `NOT BETWEEN lower AND upper` 剪枝，将结果转换为 `< lower OR > upper` 的分区集合并集；无法证明的表达式、类型转换和其他分区方法继续保守保留全分区扫描。
 - 新增 `TestPartitionedBTreeManagerUnionsConstantNotBetweenRanges`，并在真实 RANGE 分区查询中覆盖 `WHERE id NOT BETWEEN 10 AND 20`；专项回归通过。engine 全包 117.502s；全仓 Go 通过（engine 119.316s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1016/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1016/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1016/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1016/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:06。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1016/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1016/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1016/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1016/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:06。
 - 仍未完成的边界：完整 table-cache 私有计数、复杂分区表达式/类型转换和物理路由覆盖、任意复杂递归/相关 SQL AST、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1017
 
 - P1/分区优化继续收口：LIST 分区支持字符串常量 `NOT IN` 的安全剪枝；仅当某分区的所有已枚举值都在排除集合中时移除该分区，未枚举/default、动态表达式、RANGE 及其他无法证明的情况保持保守扫描。
 - 新增 `TestPartitionedBTreeManagerPrunesConstantNotInListValues`，并在真实字符串 LIST 分区查询覆盖 `WHERE region NOT IN ('east','west')`；分区兼容测试组通过。engine 全包 116.880s；全仓 Go 通过（engine 120.102s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1017/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1017/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1017/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1017/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:17。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1017/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1017/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1017/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1017/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:17。
 - 仍未完成的边界：完整 table-cache 私有计数、复杂分区表达式/类型转换和物理路由覆盖、任意复杂递归/相关 SQL AST、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1018
 
 - P0/运行时可观测性：把已有 metrics recorder 接入三条真实运行路径。owner-aware MDL 等待记录 lock-wait counter/histogram；崩溃恢复成功/失败记录 recovery counters；检查点记录更新 dirty-pages gauge 和 checkpoint counter。
 - 新增 `TestTableDDLCoordinatorRecordsRuntimeLockWaitMetric` 与 `TestCrashRecoveryAndCheckpointPathsRecordRuntimeMetrics`；相关 engine/manager/metrics/net 包通过，engine 116.850s、manager 10.903s、全仓 Go 通过（engine 120.320s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1018/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1018/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1018/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1018/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:18。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1018/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1018/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1018/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1018/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:18。
 - 仍未完成的边界：完整 table-cache 私有计数、复杂分区表达式/类型转换和物理路由覆盖、任意复杂递归/相关 SQL AST、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1019
 
 - P1/分区物理路由：补齐单列字符串 `RANGE COLUMNS` 的持久化行路由；`VALUES LESS THAN ('m')` 等边界现在可正确把字符串行写入对应物理分区并读回。数值 `RANGE COLUMNS` 既有行为保持不变。
 - 新增 `TestRangeColumnsStringPartitionRoutingAndReadback`，并保留 `TestRangeColumnsPartitionRoutingAndReadback` 覆盖数值路径；定向分区回归通过，engine 全包 115.440s；全仓 Go 通过（engine 120.170s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1019/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1019/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1019/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1019/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:12。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1019/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1019/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1019/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1019/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:12。
 - 仍未完成的边界：多列 `RANGE/LIST COLUMNS`、完整 MySQL 字符集/校对序排序和字符串分区剪枝、复杂分区表达式/类型转换及更广物理路由、任意复杂递归/相关 SQL AST、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1020
 
 - P1/分区优化继续收口：单列字符串 `RANGE COLUMNS` 现在支持计划层常量 `=`、`<`、`<=`、`>`、`>=` 的安全剪枝；字符串边界使用 `LessThanText`，遇到混合数值/文本边界、复杂表达式或无法证明的类型转换时保守保留全分区扫描。1019 已补齐的字符串物理行路由与本轮计划层裁剪保持一致。
 - 新增 `TestPartitionedBTreeManagerPrunesStringRangeValues` 与 plan 矩阵用例，覆盖 `'alpha' < 'm'` 和 `'zulu' >= 'm'`；定向 plan/engine 测试通过。engine 全包 115.842s；全仓 Go `go test ./... -count=1 -timeout 45m` 通过，engine 120.293s。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1020/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1020/cluster-report.json) 为 `PASS`：一主两从、提交 DML/DDL、回滚隔离和从库提升场景通过。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1020/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1020/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:09。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1020/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1020/cluster-report.json`） 为 `PASS`：一主两从、提交 DML/DDL、回滚隔离和从库提升场景通过。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1020/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1020/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:09。
 - 仍未完成的边界：多列 `RANGE/LIST COLUMNS`、完整 MySQL 字符集/校对序排序和复杂字符串类型转换、复杂分区表达式及更广物理路由、任意复杂递归/相关 SQL AST、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1021
 
 - P1/分区剪枝继续收口：单列字符串 `RANGE COLUMNS` 支持常量 `BETWEEN` 的上下界求交和 `NOT BETWEEN` 的 `< lower OR > upper` 集合并；文本边界解析只接受明确字符串字面量，未知/混合类型继续保守扫描。
 - 新增 `TestPartitionedBTreeManagerIntersectsStringBetweenRange` 与 `TestPartitionedBTreeManagerUnionsStringNotBetweenRange`；engine 全包 115.095s；全仓 Go 通过，engine 119.592s。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1021/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1021/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1021/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1021/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1021/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1021/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1021/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1021/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
 
 ### Continuation 1022
 
 - P1/分区物理路由继续推进：`RANGE COLUMNS` 支持单列之外的多列元组边界，按 MySQL 风格字典序比较复合数值/字符串键；建表、插入和持久化分区读回已覆盖。多列查询剪枝仍保守走全分区扫描，不宣称已完成。
 - 新增 `TestRangeColumnsMultiColumnPartitionRoutingAndReadback`，覆盖 `(tenant_id, region)` 对 `(10, 'm')` 边界的路由；engine 全包 115.778s；全仓 Go 通过，engine 119.850s。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1022/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1022/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1022/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1022/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:18。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1022/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1022/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1022/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1022/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:18。
 - 仍未完成的边界：多列 `LIST COLUMNS`、多列 RANGE 查询剪枝、分区 ALTER/REORGANIZE 的多列边界验证、完整字符集/校对序排序和复杂类型转换、复杂分区表达式及更广物理路由，以及其余 P1/P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1023
 
 - P1/分区物理路由继续推进：`LIST COLUMNS` 支持多列元组枚举值，例如 `VALUES IN ((1, 'east'), (2, 'west'))`；插入按复合键精确匹配到独立物理分区并读回。未知元组、混合类型和多列 LIST 查询剪枝仍保守处理。
 - 新增 `TestListColumnsMultiColumnPartitionRoutingAndReadback`；engine 全包 116.143s；全仓 Go 通过，engine 121.176s。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1023/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1023/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1023/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1023/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1023/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1023/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1023/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1023/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
 - 仍未完成的边界：多列 LIST/RANGE 查询剪枝、分区 ALTER/REORGANIZE 的多列边界验证、完整字符集/校对序排序和复杂类型转换、复杂分区表达式及更广物理路由，以及其余 P1/P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1024
 
 - P1/分区查询剪枝继续推进：多列 `RANGE COLUMNS` 支持 `(col1, col2) =/>=/<... (constant1, constant2)` 的字典序边界裁剪，多列 `LIST COLUMNS` 支持 tuple `IN` 精确裁剪；无法解析的元组、混合类型和复杂表达式继续保守保留全分区。
 - 新增 `TestPartitionedBTreeManagerPrunesMultiColumnRangeValues`、`TestPartitionedBTreeManagerPrunesMultiColumnListValues` 与 plan 层多列边界回归；engine 全包 118.786s；全仓 Go 通过，engine 122.587s。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1024/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1024/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1024/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1024/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:12。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1024/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1024/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1024/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1024/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:12。
 - 仍未完成的边界：多列分区 `BETWEEN/NOT BETWEEN` 与更广谓词推导、分区 ALTER/REORGANIZE 的多列边界验证、完整字符集/校对序排序和复杂类型转换、复杂分区表达式及更广物理路由，以及其余 P1/P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1025
 
 - P1/分区查询剪枝继续收口：多列 `RANGE COLUMNS` 支持 tuple `BETWEEN`/`NOT BETWEEN`，分别通过上下界集合求交和 `< lower OR > upper` 集合求并裁剪；首分区无下界、末分区无上界时保持正确保守语义。
 - 新增 `TestPartitionedBTreeManagerIntersectsMultiColumnBetweenRange` 与 `TestPartitionedBTreeManagerUnionsMultiColumnNotBetweenRange`；engine 全包 115.185s；全仓 Go 通过，engine 120.615s。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1025/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1025/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1025/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1025/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:14。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1025/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1025/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1025/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1025/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:14。
 - 仍未完成的边界：多列分区更广谓词推导、分区 ALTER/REORGANIZE 的多列边界验证、完整字符集/校对序排序和复杂类型转换、复杂分区表达式及更广物理路由，以及其余 P1/P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1026
 
 - P1/分区查询剪枝继续收口：多列 `LIST COLUMNS` 支持 tuple `NOT IN` 的安全裁剪；只有分区内所有已枚举元组均在排除集合时才移除该分区，未知/default 元组和不完整排除集合保持保守扫描。
 - 新增 `TestPartitionedBTreeManagerPrunesMultiColumnNotInListValues`；engine 全包 115.873s；全仓 Go 通过，engine 120.077s。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1026/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1026/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1026/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1026/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:14。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1026/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1026/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1026/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1026/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:14。
 - 仍未完成的边界：分区 ALTER/REORGANIZE 的多列边界验证、完整字符集/校对序排序和复杂类型转换、复杂分区表达式及更广物理路由，以及其余 P1/P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1028
 
 - P1/分区维护继续收口：多列 `RANGE COLUMNS` 的 `ALTER TABLE ... TRUNCATE PARTITION` 与 `DROP PARTITION` 现在按完整 tuple 表达式定位行，确保目标分区数据被真实删除而不是只更新元数据；`ADD PARTITION` 现在对新增后的完整 RANGE 定义统一校验 tuple 边界升序、`MAXVALUE` 位置以及 scalar/tuple 不能混用。
 - 新增 `TestMultiColumnDropAndTruncatePartitionDeletesRows` 与 `TestAddMultiColumnRangePartitionExtendsTupleDescriptor`；engine 全包通过（114.995s），全仓 Go 通过（engine 120.589s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1028/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1028/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1028/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1028/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:14。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1028/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1028/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1028/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1028/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:14。
 - 仍未完成的边界：更广分区 ALTER/REORGANIZE 语义、完整字符集/校对序排序和复杂类型转换、复杂分区表达式及物理路由覆盖、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1029
 
 - P1/分区维护继续收口：多列 `LIST COLUMNS` 现在支持 `REORGANIZE PARTITION` 的 tuple 物理搬迁与元数据替换；CREATE/ADD/REORGANIZE 共用 LIST 定义校验，拒绝跨分区重复 tuple、tuple 元数不一致以及 scalar/tuple 混用。
 - 新增 `TestReorganizeMultiColumnListPartitionsPreservesRows` 与 `TestReorganizeMultiColumnListPartitionsRejectsDuplicateTuple`；engine 全包通过（116.414s）；全仓 Go 通过（engine 125.829s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1029/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1029/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1029/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1029/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1029/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1029/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1029/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1029/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
 - 仍未完成的边界：更广分区 ALTER/REORGANIZE 语义、完整字符集/校对序排序和复杂类型转换、复杂分区表达式及物理路由覆盖、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1030
 
 - P1/分区物理路由继续推进：支持确定性日期函数分区表达式 `YEAR(date_col)`、`MONTH(date_col)`、`DAY(date_col)`/`DAYOFMONTH(date_col)` 的行路由；`RANGE (YEAR(event_date))` 已覆盖建表、插入、物理分区读回以及 `WHERE YEAR(event_date)=...` 的安全分区剪枝。
 - 新增 `TestRangeFunctionPartitionRoutingAndReadback` 与 `TestPartitionedBTreeManagerPrunesYearFunctionRange`；engine 全包通过（116.340s）；全仓 Go 通过（engine 122.865s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1030/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1030/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1030/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1030/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:18。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1030/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1030/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1030/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1030/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:18。
 - 仍未完成的边界：更多日期/算术/类型转换分区表达式、完整字符集/校对序排序、更广物理路由和 ALTER 维护语义、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1031
 
 - P1/分区物理路由继续推进：增加 `TO_DAYS(date_col)` 确定性日期分区表达式，使用 MySQL 日序计算参与 RANGE 路由；`RANGE (TO_DAYS(event_date))` 已覆盖建表、插入和物理分区读回。
 - 新增 `TestRangeToDaysFunctionPartitionRoutingAndReadback`；engine 全包通过（116.190s）；全仓 Go 通过（engine 121.881s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1031/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1031/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1031/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1031/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:18。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1031/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1031/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1031/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1031/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:18。
 - 仍未完成的边界：更多日期/算术/类型转换分区表达式、完整字符集/校对序排序、更广物理路由和 ALTER 维护语义、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1032
 
 - P1/分区物理路由继续推进：支持单列确定性算术分区表达式 `column + constant`、`-`、`*`、`/`、`DIV` 和 `%` 的 RANGE 路由，并保留表达式边界的安全剪枝。
 - 新增 `TestRangeArithmeticPartitionRoutingAndReadback` 与 `TestPartitionedBTreeManagerPrunesArithmeticRange`；engine 全包通过（121.125s）；全仓 Go 通过（engine 126.266s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1032/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1032/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1032/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1032/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:15。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1032/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1032/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1032/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1032/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:15。
 - 仍未完成的边界：更复杂/多列算术、类型转换和非确定性表达式、完整字符集/校对序排序、更广物理路由和 ALTER 维护语义、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1033
 
 - P1/分区物理路由继续推进：支持单列 `CAST(column AS SIGNED/UNSIGNED)` 类型转换分区表达式，字符串列可在 RANGE 分区写入时按数值转换结果路由。
 - 新增 `TestRangeCastPartitionRoutingAndReadback`；engine 全包通过（119.576s）；全仓 Go 通过（engine 121.281s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1033/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1033/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1033/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1033/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1033/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1033/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1033/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1033/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
 - 仍未完成的边界：更复杂/多列类型转换和非确定性表达式、完整字符集/校对序排序、更广物理路由和 ALTER 维护语义、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 173
 
 - P1-SQL-003 修正 AFTER UPDATE 触发器的 `OLD`/`NEW` 行语义：副作用语句现在分别使用更新前与更新后的行值，避免 `OLD.col` 被错误替换为新值；新增 `TestAfterUpdateTriggerReceivesDistinctOldAndNewRows`，并通过触发器递归/失败补偿专项回归。
-- 本轮验证：`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.768s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation173/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation173/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation173/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation173/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
+- 本轮验证：`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（116.768s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation173/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation173/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation173/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation173/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips，Maven `BUILD SUCCESS`。
 - 仍未完成的边界包括更复杂 View AST/跨库循环锁兼容矩阵、更细触发器跨表锁模式、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ## Suggested Order
@@ -862,47 +864,47 @@ P1 items are important for broad MySQL compatibility, query quality, performance
 
 - P1/partition compatibility continues to close the constant-pruning boundary: LIST partitions now retain quoted text values in planner rules and support safe constant string `=`/`IN` pruning; quoted LIST values are normalized consistently for physical row routing. Numeric RANGE/LIST behavior and unsupported/dynamic predicates remain conservative.
 - Added `TestStringListPartitionRoutingAndPruning`, `TestPartitionedBTreeManagerPrunesStringListValues`, and the plan-level string LIST case. Targeted plan/engine tests passed; engine full package passed in 114.924s; full Go `go test ./... -count=1 -timeout 30m` passed with engine 119.430s.
-- Fresh cluster smoke [`reports/compatibility/p1-cluster-current-continuation1013/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1013/cluster-report.json) is `PASS`.
-- Fresh release candidate [`reports/compatibility/release-candidate-current-continuation1013/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1013/release-candidate.json) is `GO`: 9/9 checks `PASS`, Connector/J 139 tests with 0 failures/errors/skips, Maven `BUILD SUCCESS`. The JDBC performance stage took 23:43 and remains a performance-risk observation, not a functional failure.
+- Fresh cluster smoke `reports/compatibility/p1-cluster-current-continuation1013/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1013/cluster-report.json`） is `PASS`.
+- Fresh release candidate `reports/compatibility/release-candidate-current-continuation1013/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1013/release-candidate.json`） is `GO`: 9/9 checks `PASS`, Connector/J 139 tests with 0 failures/errors/skips, Maven `BUILD SUCCESS`. The JDBC performance stage took 23:43 and remains a performance-risk observation, not a functional failure.
 - Remaining boundaries are still explicit: complex partition expressions/type conversion and physical routing breadth, arbitrary recursive/correlated SQL ASTs, complete online DDL/MDL, full I_S/P_S fidelity, native XA/binlog interoperability, specialized non-InnoDB repair, and P3/P4 semantics. FULLTEXT and non-Connector/J full-client coverage remain intentionally postponed per the current priority decision.
 
 ### Continuation 1014
 
 - 分区剪枝继续补齐：RANGE 分区现在支持数值常量 `BETWEEN lower AND upper`，通过上下界分区集合求交实现安全剪枝；不支持的表达式仍保持全分区扫描，避免错误裁剪。
 - 新增 `TestPartitionedBTreeManagerIntersectsConstantBetweenRange`，并在真实分区表查询中覆盖 `WHERE id BETWEEN 10 AND 20`。plan/engine 定向测试通过；engine 全包 115.429s；全仓 Go 通过，engine 120.680s。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1014/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1014/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1014/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1014/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1014/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1014/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1014/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1014/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
 - 仍未完成的边界：复杂分区表达式/类型转换、`NOT BETWEEN` 等更广的区间推导、物理分区路由覆盖、任意复杂递归/相关 SQL AST、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1034
 
 - P1/分区维护继续推进：实现 `ALTER TABLE ... EXCHANGE PARTITION ... WITH TABLE`，支持普通表与分区表分区之间的列元数据校验、分区归属校验、行交换和 `WITHOUT VALIDATION` 选项；交换失败时保持原元数据不变。
 - 新增 `TestExchangePartitionSwapsRowsWithOrdinaryTable`；定向测试与 engine 全量回归通过（119.025s），全仓 Go 回归通过（engine 124.283s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1034/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1034/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1034/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1034/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1034/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1034/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1034/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1034/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:13。
 - 仍未完成的边界：无主键表的安全行级分区迁移、完整字符集/校对序排序、更复杂分区表达式和物理路由、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1035
 
 - P1/分区 ALTER 维护继续推进：实现 `ALTER TABLE ... REMOVE PARTITIONING`，把已有分区行搬回普通表存储，清除持久化分区描述并验证转换后的普通表继续支持读写；同时修复 `.frm` 索引元数据回填 `TableMeta.PrimaryKey` 的缺口。
 - 新增 `TestRemovePartitioningMigratesRowsToOrdinaryTable`；定向测试、engine 全量回归通过（117.361s），全仓 Go 回归通过（engine 122.220s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1035/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1035/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1035/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1035/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:31。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1035/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1035/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1035/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1035/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:31。
 - 仍未完成的边界：无主键表的重复行保持型分区迁移、更复杂分区 ALTER/REORGANIZE 和类型/校对序语义、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 1036
 
 - P1/分区 ALTER 迁移继续收口：`REMOVE PARTITIONING` 的行迁移不再要求主键；无主键表按完整行条件逐条 `DELETE ... LIMIT 1`，可保留完全重复的多行记录。
 - 新增 `TestRemovePartitioningPreservesDuplicateRowsWithoutPrimaryKey`；engine 全量回归通过（119.350s），全仓 Go 回归通过（engine 124.584s）。
-- fresh 集群 smoke [`reports/compatibility/p1-cluster-current-continuation1036/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation1036/cluster-report.json) 为 `PASS`。
-- fresh 发布候选 [`reports/compatibility/release-candidate-current-continuation1036/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation1036/release-candidate.json) 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:34。
+- fresh 集群 smoke `reports/compatibility/p1-cluster-current-continuation1036/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation1036/cluster-report.json`） 为 `PASS`。
+- fresh 发布候选 `reports/compatibility/release-candidate-current-continuation1036/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation1036/release-candidate.json`） 为 `GO`：9/9 checks `PASS`，Connector/J 139 项、0 failures/errors/skips，Maven `BUILD SUCCESS`，JDBC 总耗时 10:34。
 - 仍未完成的边界：更复杂分区 ALTER/REORGANIZE 和类型/校对序语义、完整 online DDL/MDL、完整 I_S/P_S 保真度、XA/binlog 原生互操作、非 InnoDB 专用 repair 以及 P3/P4 语义；FULLTEXT 和非 Connector/J 全量客户端按当前优先级继续后置。
 
 ### Continuation 177
 
 - P1-SQL-004/P1-SEC-001 补齐外键 DDL 的 `REFERENCES` 权限：`CREATE TABLE` 与 `ALTER TABLE ... ADD FOREIGN KEY` 现在均检查被引用表权限；原始 ALTER 兼容路径也纳入检查，自引用 CREATE 保留数据库级 CREATE 语义。
 - 新增 `TestForeignKeyDDLRequiresReferencesPrivilegeOnParent`，覆盖无授权拒绝、授权后 CREATE 成功、撤权后 ALTER 拒绝和重新授权后 ALTER 成功。
-- 本轮验证：`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（117.079s）；集群 smoke [`reports/compatibility/p1-cluster-current-continuation177/cluster-report.json`](../../reports/compatibility/p1-cluster-current-continuation177/cluster-report.json) 为 `PASS`；发布候选 [`reports/compatibility/release-candidate-current-continuation177/release-candidate.json`](../../reports/compatibility/release-candidate-current-continuation177/release-candidate.json) 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
+- 本轮验证：`go test ./server/innodb/engine -count=1 -timeout 30m` 通过（117.079s）；集群 smoke `reports/compatibility/p1-cluster-current-continuation177/cluster-report.json`（历史目标未随检出提供：`../../reports/compatibility/p1-cluster-current-continuation177/cluster-report.json`） 为 `PASS`；发布候选 `reports/compatibility/release-candidate-current-continuation177/release-candidate.json`（历史目标未随检出提供：`../../reports/compatibility/release-candidate-current-continuation177/release-candidate.json`） 为 `GO`，9/9 checks `PASS`，Connector/J 139 tests、0 failures/errors/skips。
 - 仍未完成的边界包括更复杂 View AST/跨库循环锁兼容矩阵、更细触发器跨表锁模式、MyISAM/ARCHIVE/CSV 专用 `REPAIR TABLE`、真正 online DDL/多表 DDL 精确语义和剩余 P1 优化器/SQL；FULLTEXT 与非 Connector/J 全量客户端继续后置。
 
 ### Continuation 1063

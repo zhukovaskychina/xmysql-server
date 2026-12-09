@@ -1,0 +1,26 @@
+Mechanical pure-move verification for Task 4
+BASE: 7bb9c1f (executor.go)
+HEAD: 9743b22 (executor.go + 10 new files)
+
+base declarations: 502
+head declarations: 502
+missing from head: 0
+extra in head: 0
+changed bodies: 0
+
+Line counts at HEAD:
+1724 server/innodb/engine/executor.go
+
+New files:
+ server/innodb/engine/executor.go                   | 17454 +------------------
+ server/innodb/engine/executor_ddl.go               |  1634 ++
+ server/innodb/engine/executor_ddl_create.go        |  2106 +++
+ server/innodb/engine/executor_ddl_statements.go    |  1755 ++
+ server/innodb/engine/executor_handlers_compat.go   |  1735 ++
+ .../innodb/engine/executor_handlers_compat_show.go |  2532 +++
+ server/innodb/engine/executor_handlers_dml.go      |   654 +
+ server/innodb/engine/executor_handlers_select.go   |  2018 +++
+ .../executor_handlers_select_information_schema.go |  2274 +++
+ ..._handlers_select_information_schema_metadata.go |  2171 +++
+ server/innodb/engine/executor_plan.go              |   542 +
+ 11 files changed, 17519 insertions(+), 17356 deletions(-)

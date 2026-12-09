@@ -26,8 +26,8 @@
 #### ✅ IDX-001-1: 实现可配置分裂比例 (已完成)
 
 **代码修改**:
-- ✅ `btree_split.go`: 添加 [SetSplitRatio()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L30-L38) 方法
-- ✅ `btree_split.go`: 添加 [GetSplitRatio()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L41-L43) 方法
+- ✅ `btree_split.go`: 添加 SetSplitRatio()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L30-L38`） 方法
+- ✅ `btree_split.go`: 添加 GetSplitRatio()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L41-L43`） 方法
 - ✅ `btree_split.go`: 添加参数验证[0.4, 0.6]范围
 
 **单元测试**:
@@ -47,10 +47,10 @@
 #### ✅ IDX-001-2: 完善递归向上分裂 (已完成)
 
 **代码修改**:
-- ✅ `btree_split.go`: 添加 [insertIntoParentWithDepth()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L168-L220) 方法
+- ✅ `btree_split.go`: 添加 insertIntoParentWithDepth()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L168-L220`） 方法
 - ✅ `btree_split.go`: 添加递归深度限制 (maxRecursionDepth=10)
 - ✅ `btree_split.go`: 添加详细的递归路径日志
-- ✅ `btree_split.go`: [NodeSplitter](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L8-L15) 结构体新增 `maxRecursionDepth` 字段
+- ✅ `btree_split.go`: NodeSplitter（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L8-L15`） 结构体新增 `maxRecursionDepth` 字段
 
 **新增功能**:
 ```go
@@ -66,8 +66,8 @@ func (s *NodeSplitter) insertIntoParentWithDepth(ctx context.Context,
 - ✅ 递归向上显示 `➡️`
 
 **单元测试**:
-- ✅ [TestNodeSplitter_RecursiveSplit](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split_test.go#L209-L263) - 测试3层递归分裂
-- ✅ [TestNodeSplitter_RecursiveDepthLimit](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split_test.go#L265-L280) - 测试递归深度限制
+- ✅ TestNodeSplitter_RecursiveSplit（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split_test.go#L209-L263`） - 测试3层递归分裂
+- ✅ TestNodeSplitter_RecursiveDepthLimit（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split_test.go#L265-L280`） - 测试递归深度限制
 - ✅ 测试异常情况处理
 
 **验收结果**:
@@ -80,11 +80,11 @@ func (s *NodeSplitter) insertIntoParentWithDepth(ctx context.Context,
 #### ✅ IDX-001-3: 实现根节点分裂和树高度增加 (已完成)
 
 **代码修改**:
-- ✅ `bplus_tree_manager.go`: [DefaultBPlusTreeManager](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L28-L42) 新增 `treeHeight` 字段
-- ✅ `bplus_tree_manager.go`: 添加 [GetTreeHeight()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L330-L334) 方法
-- ✅ `bplus_tree_manager.go`: 添加 [incrementTreeHeight()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L336-L341) 方法
-- ✅ `bplus_tree_manager.go`: 添加 [calculateTreeHeight()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L343-L364) 方法
-- ✅ `btree_split.go`: [createNewRoot()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L223-L251) 调用 `incrementTreeHeight()`
+- ✅ `bplus_tree_manager.go`: DefaultBPlusTreeManager（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L28-L42`） 新增 `treeHeight` 字段
+- ✅ `bplus_tree_manager.go`: 添加 GetTreeHeight()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L330-L334`） 方法
+- ✅ `bplus_tree_manager.go`: 添加 incrementTreeHeight()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L336-L341`） 方法
+- ✅ `bplus_tree_manager.go`: 添加 calculateTreeHeight()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L343-L364`） 方法
+- ✅ `btree_split.go`: createNewRoot()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L223-L251`） 调用 `incrementTreeHeight()`
 
 **新增API**:
 ```go
@@ -99,8 +99,8 @@ func (m *DefaultBPlusTreeManager) calculateTreeHeight(ctx context.Context) uint3
 ```
 
 **单元测试**:
-- ✅ [TestNodeSplitter_CreateNewRoot](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split_test.go#L151-L173) - 测试根节点分裂
-- ✅ [TestNodeSplitter_TreeHeightTracking](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split_test.go#L282-L299) - 测试树高度跟踪
+- ✅ TestNodeSplitter_CreateNewRoot（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split_test.go#L151-L173`） - 测试根节点分裂
+- ✅ TestNodeSplitter_TreeHeightTracking（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split_test.go#L282-L299`） - 测试树高度跟踪
 - ✅ 测试树高度从1增加到2
 - ✅ 测试分裂后查询仍正常
 
@@ -160,11 +160,11 @@ func (m *DefaultBPlusTreeManager) calculateTreeHeight(ctx context.Context) uint3
 #### ✅ IDX-001-4: 实现分裂时的脏页管理和持久化 (已完成)
 
 **代码修改**:
-- ✅ `btree_split.go`: 添加 [flushDirtyPages()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L355-L368) 方法
-- ✅ `btree_split.go`: 添加 [FlushAllDirtyPages()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L370-L384) 方法
-- ✅ `btree_split.go`: 在 [SplitLeafNode()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L100-L105) 中集成脏页刷新
-- ✅ `btree_split.go`: 在 [SplitNonLeafNode()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L156-L161) 中集成脏页刷新
-- ✅ `btree_split.go`: 在 [createNewRoot()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L247-L250) 中刷新新根
+- ✅ `btree_split.go`: 添加 flushDirtyPages()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L355-L368`） 方法
+- ✅ `btree_split.go`: 添加 FlushAllDirtyPages()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L370-L384`） 方法
+- ✅ `btree_split.go`: 在 SplitLeafNode()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L100-L105`） 中集成脏页刷新
+- ✅ `btree_split.go`: 在 SplitNonLeafNode()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L156-L161`） 中集成脏页刷新
+- ✅ `btree_split.go`: 在 createNewRoot()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_split.go#L247-L250`） 中刷新新根
 
 **新增功能**:
 ```go
@@ -187,10 +187,10 @@ func (s *NodeSplitter) FlushAllDirtyPages(ctx context.Context) error
 #### ✅ IDX-002-1: 实现FindSiblings方法 (已完成)
 
 **代码修改**:
-- ✅ `btree_merge.go`: 实现 [FindSiblings()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L238-L279) 方法
-- ✅ `btree_merge.go`: 实现 [findParentWithPath()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L281-L285) 辅助方法
-- ✅ `btree_merge.go`: 实现 [findParentRecursive()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L287-L318) 递归查找
-- ✅ `btree_merge.go`: [NodeMerger](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L10-L16) 结构体新增 `maxRecursionDepth` 字段
+- ✅ `btree_merge.go`: 实现 FindSiblings()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L238-L279`） 方法
+- ✅ `btree_merge.go`: 实现 findParentWithPath()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L281-L285`） 辅助方法
+- ✅ `btree_merge.go`: 实现 findParentRecursive()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L287-L318`） 递归查找
+- ✅ `btree_merge.go`: NodeMerger（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L10-L16`） 结构体新增 `maxRecursionDepth` 字段
 
 **新增功能**:
 ```go
@@ -215,8 +215,8 @@ func (m *NodeMerger) findParentWithPath(ctx context.Context, childPage uint32)
 #### ✅ IDX-002-2: 完善借键操作 (已完成)
 
 **代码修改**:
-- ✅ `btree_merge.go`: [BorrowFromLeftSibling()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L87-L129) 已完善
-- ✅ `btree_merge.go`: [BorrowFromRightSibling()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L131-L174) 已完善
+- ✅ `btree_merge.go`: BorrowFromLeftSibling()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L87-L129`） 已完善
+- ✅ `btree_merge.go`: BorrowFromRightSibling()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L131-L174`） 已完善
 - ✅ 支持叶子节点和非叶子节点借键
 - ✅ 正确更新父节点分隔键
 
@@ -230,9 +230,9 @@ func (m *NodeMerger) findParentWithPath(ctx context.Context, childPage uint32)
 #### ✅ IDX-002-3: 实现递归向上合并和树高度降低 (已完成)
 
 **代码修改**:
-- ✅ `btree_merge.go`: 实现 [rebalanceAfterMerge()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L234-L310) 递归方法
-- ✅ `btree_merge.go`: 完善 [deleteFromParentWithDepth()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L180-L232) 递归调用
-- ✅ `bplus_tree_manager.go`: 实现 [decrementTreeHeight()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L344-L351) 方法
+- ✅ `btree_merge.go`: 实现 rebalanceAfterMerge()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L234-L310`） 递归方法
+- ✅ `btree_merge.go`: 完善 deleteFromParentWithDepth()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L180-L232`） 递归调用
+- ✅ `bplus_tree_manager.go`: 实现 decrementTreeHeight()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/bplus_tree_manager.go#L344-L351`） 方法
 - ✅ 实现树高度降低逻辑
 
 **新增功能**:
@@ -259,10 +259,10 @@ func (m *DefaultBPlusTreeManager) decrementTreeHeight()
 #### ✅ IDX-002-4: 实现合并判定逻辑和阈值配置 (已完成)
 
 **代码修改**:
-- ✅ `btree_merge.go`: 实现 [shouldBorrow()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L321-L328) 判定方法
-- ✅ `btree_merge.go`: 实现 [shouldMerge()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L330-L337) 判定方法
-- ✅ `btree_merge.go`: 添加 [Rebalance()](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L339-L342) 公开API
-- ✅ `btree_merge.go`: 支持 [MergeConfig](file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L312-L316) 配置
+- ✅ `btree_merge.go`: 实现 shouldBorrow()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L321-L328`） 判定方法
+- ✅ `btree_merge.go`: 实现 shouldMerge()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L330-L337`） 判定方法
+- ✅ `btree_merge.go`: 添加 Rebalance()（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L339-L342`） 公开API
+- ✅ `btree_merge.go`: 支持 MergeConfig（历史绝对路径：`file:///Users/zhukovasky/GolandProjects/xmysql-server/server/innodb/manager/btree_merge.go#L312-L316`） 配置
 
 **新增功能**:
 ```go

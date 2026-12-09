@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -99,7 +98,7 @@ func (e *XMySQLEngine) Start(ctx context.Context) error {
 	if e.startupErr != nil {
 		return e.startupErr
 	}
-	logger.Info("🚀 Starting XMySQL Engine...")
+	logger.Info(" Starting XMySQL Engine...")
 	if e.doublewrite != nil && e.doublewriteDir != "" {
 		if err := ibd.Restore(e.doublewriteDir); err != nil {
 			return fmt.Errorf("doublewrite restore failed: %w", err)
@@ -112,7 +111,7 @@ func (e *XMySQLEngine) Start(ctx context.Context) error {
 		if err := e.crashRecovery.Recover(); err != nil {
 			return fmt.Errorf("crash recovery failed: %v", err)
 		}
-		logger.Info("✅ Crash recovery completed successfully")
+		logger.Info(" Crash recovery completed successfully")
 	} else {
 		logger.Warnf("crash recovery unavailable, skip recovery step for degraded mode")
 	}
@@ -147,7 +146,7 @@ func (e *XMySQLEngine) Start(ctx context.Context) error {
 		e.QueryExecutor.markServerStarted()
 	}
 
-	logger.Info("✅ XMySQL Engine started successfully")
+	logger.Info(" XMySQL Engine started successfully")
 	e.ready.Store(true)
 	return nil
 }
@@ -184,7 +183,7 @@ func (e *XMySQLEngine) Close() error {
 		return nil
 	}
 	e.ready.Store(false)
-	logger.Info("🛑 Stopping XMySQL Engine...")
+	logger.Info(" Stopping XMySQL Engine...")
 	var closeErr error
 	joinCloseErr := func(resource string, err error) {
 		if err != nil {
@@ -371,13 +370,9 @@ func (e *XMySQLEngine) initTxnLayer() {
 	if undoDir == "" {
 		undoDir = filepath.Join(e.conf.DataDir, "undo")
 	}
-	_ = os.MkdirAll(redoDir, 0755)
-	_ = os.MkdirAll(undoDir, 0755)
-
 	txManager, err := manager.NewTransactionManager(redoDir, undoDir)
 	if err != nil {
-		logger.Warnf("failed to init TransactionManager, continue with reduced transaction features: %v", err)
-		e.txManager = nil
+		e.startupErr = errors.Join(e.startupErr, fmt.Errorf("initialize transaction manager: %w", err))
 		return
 	}
 	e.txManager = txManager

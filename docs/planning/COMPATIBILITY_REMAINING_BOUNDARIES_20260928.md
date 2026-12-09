@@ -1,24 +1,27 @@
 # xmysql-server 剩余兼容能力边界
 
-更新时间：2026-10-04
+更新时间：2026-10-04（历史状态记录；文档边界标注：2026-11-21）
 
-最新矩阵：`reports/compatibility/scope-matrix-current-final.json`
+历史矩阵（未随当前检出提供，不能在此处复核）：`reports/compatibility/scope-matrix-current-final.json`
 
-最新验证记录：`reports/compatibility/p2-p4-official-mysql-fresh-interoperability-current-continuation1886.txt`、
+历史验证记录（未随当前检出提供，不能在此处复核）：`reports/compatibility/p2-p4-official-mysql-fresh-interoperability-current-continuation1886.txt`、
 `reports/compatibility/p3-client-fault-and-cluster-fresh-current-continuation1892.txt`、
 `reports/compatibility/official-mysql-privilege-lifecycle-current/privilege-lifecycle-20261003-204707.json`、
 `reports/compatibility/p1-performance-schema-native-lifecycle-current-continuation1900.txt`、
 `reports/compatibility/full-go-regression-current-continuation1901.txt`
 
-本次切片记录：官方 MySQL 8.4 权限/角色生命周期对照，以及 P_S 原生生命周期、容量和丢失计数
+本文件以下 Continuation 内容是历史切片日志，不应被理解为本次工作区新执行的验证。
+当前可复核状态：由于引用的 reports/compatibility 证据未包含在本次检出，本文件中的矩阵汇总和运行结论均待从原始报告或 CI 归档复核。
 
-## 当前统计
+历史切片主题：官方 MySQL 8.4 权限/角色生命周期对照，以及 P_S 原生生命周期、容量和丢失计数
 
-- 29 项总计；27 项纳入范围，2 项明确排除。
-- 24 项 implemented，2 项 partial，1 项 deferred，2 项 out_of_scope。
-- P0（MySQL 启动/核心执行、基础集群、Connector/J）已具备当前发布门禁证据。
+## 历史矩阵统计（待原始证据复核）
 
-## 全局执行顺序
+- 历史矩阵统计：29 项总计；27 项纳入范围，2 项明确排除。
+- 历史矩阵状态：24 项 implemented，2 项 partial，1 项 deferred，2 项 out_of_scope；须对照原报告复核。
+- 历史 P0 发布门禁结论不代表当前工作区门禁已运行或最终生产批准已完成。
+
+## 历史全局执行顺序
 
 | 优先级 | 全局目标 | 当前边界 |
 | --- | --- | --- |
@@ -32,6 +35,10 @@
 
 因此，当前剩余工作集中在 P1 的完整 I_S/P_S 运行时、组件和权限语义；P0/P2/P3/P4
 已有当前环境下的可复核门禁证据，但不等于所有 MySQL 版本和 Enterprise 组件均覆盖。
+
+## 历史验证日志（Continuation 1883 起）
+
+以下记录保留当时的工作切片和报告路径。报告不在当前检出中；这些内容仅作历史追溯，不作为现行状态证明。
 
 Continuation 1883 修正了 `INFORMATION_SCHEMA.ST_SPATIAL_REFERENCE_SYSTEMS.SRS_ID`
 对 `LIKE` 谓词的处理：`srs_id LIKE '4%'` 现在可以命中内置 4326，精确数值过滤和显式

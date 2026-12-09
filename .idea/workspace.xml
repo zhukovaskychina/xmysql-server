@@ -19,149 +19,406 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="cebb430f-c076-4984-8043-b00b7330fdf5" name="Changes" comment="clean some files&#10;&#10;Signed-off-by: zhukovasky &lt;zhukovasky@163.com&gt;">
-      <change afterPath="$PROJECT_DIR$/server/innodb/engine/routine_statement_scan.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/shelf/_2026_10_14_13_30___Changes_1.xml" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/shelf/在进行签出之前于_2026_10_14_13_30_取消提交了更改_[Changes]1/shelved.patch" beforeDir="false" />
+      <change afterPath="$PROJECT_DIR$/2026-11-21_DRIFT_REPORT.md" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/docs/planning/2026-11-25-xmysql-data-access-contract.md" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/docs/planning/2026-11-25-xmysql-multimodal-ai-agent-plan.md" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/docs/planning/2026-11-25-xmysql-mysql-ai-baseline.md" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/docs/planning/2026-11-25-xmysql-mysql-ai-parity-matrix.md" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-12-08-executor-decomposition.md" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/docs/superpowers/specs/2026-12-08-executor-decomposition-design.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-16-sql-regex-audit-ci-scope.json" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-16-sql-regex-audit-ci-scope.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/ADVANCED_PROTOCOL_FEATURES.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/ADVANCED_PROTOCOL_FEATURES.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/CODE_REVIEW_CHECKLIST.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/CODE_REVIEW_CHECKLIST.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/CODING_STANDARDS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/CODING_STANDARDS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/DATABASE_AND_TABLE_MANAGER_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/DATABASE_AND_TABLE_MANAGER_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/ENCODER_OPTIMIZATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/ENCODER_OPTIMIZATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/HANDSHAKE_FILES_MERGE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/HANDSHAKE_FILES_MERGE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/MYSQL_PROTOCOL_SET_ISSUE_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/MYSQL_PROTOCOL_SET_ISSUE_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/OUTER_JOIN_USAGE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/OUTER_JOIN_USAGE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/PROTOCOL_ENCODER_REFACTORING.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/PROTOCOL_ENCODER_REFACTORING.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/PROTOCOL_FIX_GUIDE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/PROTOCOL_FIX_GUIDE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/PROTOCOL_PACKAGE_OPTIMIZATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/PROTOCOL_PACKAGE_OPTIMIZATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/PROTOCOL_TEST_FILE_RELOCATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/PROTOCOL_TEST_FILE_RELOCATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/QUICK_REFERENCE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/QUICK_REFERENCE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/SESSION_CONTEXT_DESIGN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/SESSION_CONTEXT_DESIGN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/SESSION_STATE_AND_PROTOCOL.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/SESSION_STATE_AND_PROTOCOL.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/SHOW_DROP_IMPLEMENTATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/SHOW_DROP_IMPLEMENTATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/architecture-diagrams/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/architecture-diagrams/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/architecture/architecture_responsibility_separation.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/architecture/architecture_responsibility_separation.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree-reports/BTREE-005_SPLIT_OPTIMIZATION_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree-reports/BTREE-005_SPLIT_OPTIMIZATION_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree-reports/BTREE_006_CACHE_LIMIT_FIX_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree-reports/BTREE_006_CACHE_LIMIT_FIX_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree-reports/BTREE_FIXES_VERIFICATION_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree-reports/BTREE_FIXES_VERIFICATION_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree-reports/BTREE_IMPLEMENTATION_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree-reports/BTREE_IMPLEMENTATION_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_ARCHITECTURE_OVERVIEW.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_ARCHITECTURE_OVERVIEW.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_CORE_IMPLEMENTATION_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_CORE_IMPLEMENTATION_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_DOCUMENTATION_INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_DOCUMENTATION_INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_IMPLEMENTATION_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_IMPLEMENTATION_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_IMPLEMENTATION_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_IMPLEMENTATION_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_IMPLEMENTATION_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_IMPLEMENTATION_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_IMPLEMENTATION_SUMMARY_V2.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_IMPLEMENTATION_SUMMARY_V2.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_ISSUES_QUICK_REFERENCE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_ISSUES_QUICK_REFERENCE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_PROGRESS_UPDATE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_PROGRESS_UPDATE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_QUICKSTART_GUIDE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_QUICKSTART_GUIDE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/btree/BTREE_TASK_CHECKLIST.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/btree/BTREE_TASK_CHECKLIST.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/bugfix/MAX_ALLOWED_PACKET_FIX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/bugfix/MAX_ALLOWED_PACKET_FIX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/bugfix/MYSQL_USER_QUERY_PROJECTION_FIX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/bugfix/MYSQL_USER_QUERY_PROJECTION_FIX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/bugfix/PASSWORD_HASH_PARSING_FIX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/bugfix/PASSWORD_HASH_PARSING_FIX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/bugfix/TEMPORARY_PASSWORD_BYPASS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/bugfix/TEMPORARY_PASSWORD_BYPASS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/client/CLIENT_README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/client/CLIENT_README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/compatibility/mysql84_command_support.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/compatibility/mysql84_command_support.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/compatibility/mysql84_compatibility_matrix.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/compatibility/mysql84_compatibility_matrix.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/development/DATAGRIP_METADATA_COMPATIBILITY_PLAN_20260725.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/development/DATAGRIP_METADATA_COMPATIBILITY_PLAN_20260725.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/development/EXE-003-005-IMPLEMENTATION-SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/development/EXE-003-005-IMPLEMENTATION-SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/development/HASH_OPERATORS_USAGE_GUIDE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/development/HASH_OPERATORS_USAGE_GUIDE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/development/IDX-008-INDEX-LOOKUP-IMPLEMENTATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/development/IDX-008-INDEX-LOOKUP-IMPLEMENTATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/development/NET-001-PREPARED-STATEMENT-SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/development/NET-001-PREPARED-STATEMENT-SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/development/QUERY_MODULE_REMAINING_TASKS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/development/QUERY_MODULE_REMAINING_TASKS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/executor-reports/EXECUTOR_ARCHITECTURE_REFACTOR_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/executor-reports/EXECUTOR_ARCHITECTURE_REFACTOR_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/executor-reports/EXECUTOR_DOCUMENTATION_INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/executor-reports/EXECUTOR_DOCUMENTATION_INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/executor-reports/EXECUTOR_REFACTOR_COMPLETION_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/executor-reports/EXECUTOR_REFACTOR_COMPLETION_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/fix-plan/JDBC_COMPATIBILITY_FIX_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/fix-plan/JDBC_COMPATIBILITY_FIX_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/fix-plan/SUPERPOWER_JDBC_CLOSURE_REVIEW_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/fix-plan/SUPERPOWER_JDBC_CLOSURE_REVIEW_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/implementation/CREATE_DATABASE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/implementation/CREATE_DATABASE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/implementation/DML_IMPLEMENTATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/implementation/DML_IMPLEMENTATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/implementation/IMPLEMENTATION_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/implementation/IMPLEMENTATION_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/index-reports/INDEX_001_SECONDARY_INDEX_VERIFICATION_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/index-reports/INDEX_001_SECONDARY_INDEX_VERIFICATION_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/innodb/IBD_README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/innodb/IBD_README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/innodb/MVCC_README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/innodb/MVCC_README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/innodb/MYSQL_USER_RECORD_FORMAT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/innodb/MYSQL_USER_RECORD_FORMAT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/innodb/PAGES_README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/innodb/PAGES_README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/innodb/WRAPPER_README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/innodb/WRAPPER_README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/innodb/inode_README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/innodb/inode_README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/innodb/mysql_user_initialization_process.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/innodb/mysql_user_initialization_process.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/innodb/storage_architecture_doc.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/innodb/storage_architecture_doc.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/mvcc-reports/LOCK_001_GAP_LOCK_FIX_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/mvcc-reports/LOCK_001_GAP_LOCK_FIX_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_001_READVIEW_FIX_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_001_READVIEW_FIX_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_ARCHITECTURE_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_ARCHITECTURE_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_DOCUMENTATION_INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_DOCUMENTATION_INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_INTEGRATION_TEST_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_INTEGRATION_TEST_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_REFACTORING_PROGRESS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_REFACTORING_PROGRESS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_STORE_PACKAGE_EVALUATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/mvcc-reports/MVCC_STORE_PACKAGE_EVALUATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/mvcc-reports/txn-gap-nextkey-locks.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/mvcc-reports/txn-gap-nextkey-locks.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/observability/metrics_catalog.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/observability/metrics_catalog.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/observability/metrics_http_handler_usage.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/observability/metrics_http_handler_usage.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/observability/metrics_registry_usage.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/observability/metrics_registry_usage.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/observability/metrics_runtime_recorder_usage.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/observability/metrics_runtime_recorder_usage.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/observability/mysql84-observability-matrix.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/observability/mysql84-observability-matrix.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/observability/structured_logging_usage.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/observability/structured_logging_usage.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/operations/data_recovery_runbook.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/operations/data_recovery_runbook.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/operations/full_chain_drill_record_template.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/operations/full_chain_drill_record_template.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/operations/gray_release_runbook.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/operations/gray_release_runbook.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/operations/mysql84-backup-restore-runbook.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/operations/mysql84-backup-restore-runbook.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/operations/mysql84-cluster-runbook.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/operations/mysql84-cluster-runbook.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/operations/mysql84-release-gate.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/operations/mysql84-release-gate.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/operations/p0_evidence_suite_operator_guide.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/operations/p0_evidence_suite_operator_guide.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/operations/rollback_runbook.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/operations/rollback_runbook.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-16-sql-regex-residual-classification.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-16-sql-regex-residual-classification.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-16-sqlparser-remediation-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-16-sqlparser-remediation-plan.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-16-sqlparser-upgrade-validation.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-16-sqlparser-upgrade-validation.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-17-sql-01-14-acceptance-matrix.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-17-sql-01-14-acceptance-matrix.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-17-sql-regex-abc-closure.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-17-sql-regex-abc-closure.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-17-sql-regex-remaining-inventory.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-17-sql-regex-remaining-inventory.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-17-sql-regex-site-closure.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-17-sql-regex-site-closure.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-17-sqlparser-benchmark-comparison.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-17-sqlparser-benchmark-comparison.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/planning/2026-10-18-sql-regex-ast-migration-progress.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/2026-10-18-sql-regex-ast-migration-progress.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/CAPABILITY_PRIORITY_INDEX_20260715.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/CAPABILITY_PRIORITY_INDEX_20260715.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/CODEBASE_CLEANUP_DEVELOPMENT_CHECKLIST_20260715.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/CODEBASE_CLEANUP_DEVELOPMENT_CHECKLIST_20260715.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/COMPATIBILITY_REMAINING_BOUNDARIES_20260928.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/COMPATIBILITY_REMAINING_BOUNDARIES_20260928.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/FULLTEXT_IMPLEMENTATION_20261004.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/FULLTEXT_IMPLEMENTATION_20261004.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/GAP_06_SECURITY_DEFAULT_POSTURE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/GAP_06_SECURITY_DEFAULT_POSTURE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/GLOBAL_COMPATIBILITY_SCOPE_20260925.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/GLOBAL_COMPATIBILITY_SCOPE_20260925.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/JDBC_INTEGRATION_TEST_FIX_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/JDBC_INTEGRATION_TEST_FIX_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_A1_02_PAGE_SINGLE_ENTRYPOINT_MIGRATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_A1_02_PAGE_SINGLE_ENTRYPOINT_MIGRATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_A_BASE_IMPLEMENTATION_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_A_BASE_IMPLEMENTATION_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_B_CRASH_RECOVERY_DRILL_RUNBOOK.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_B_CRASH_RECOVERY_DRILL_RUNBOOK.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_B_RECOVERY_EVIDENCE_MANIFEST.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_B_RECOVERY_EVIDENCE_MANIFEST.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_CAPABILITY_BACKLOG_20260715.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_CAPABILITY_BACKLOG_20260715.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_CORE_STATUS_20260713.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_CORE_STATUS_20260713.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_CURRENT_STATUS_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_CURRENT_STATUS_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_C_CONCURRENCY_VALIDATION_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_C_CONCURRENCY_VALIDATION_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_DELIVERY_REVIEW_CHECKLIST.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_DELIVERY_REVIEW_CHECKLIST.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_D_OBSERVABILITY_READINESS_TEMPLATE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_D_OBSERVABILITY_READINESS_TEMPLATE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_EVIDENCE_RUN_20260722.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_EVIDENCE_RUN_20260722.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_E_CANARY_REHEARSAL_20260517.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_E_CANARY_REHEARSAL_20260517.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_E_RELEASE_ROLLBACK_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_E_RELEASE_ROLLBACK_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_E_ROLLBACK_AND_CANARY_RUNBOOK.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_E_ROLLBACK_AND_CANARY_RUNBOOK.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_PRODUCTION_CHECKLIST.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_PRODUCTION_CHECKLIST.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_PRODUCTION_DEPLOYMENT_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_PRODUCTION_DEPLOYMENT_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_PRODUCTION_GAP_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_PRODUCTION_GAP_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_PRODUCTION_TASKS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_PRODUCTION_TASKS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_RELEASE_APPROVAL_PACKET_TEMPLATE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_RELEASE_APPROVAL_PACKET_TEMPLATE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_REMAINING_ENGINEERING_BACKLOG.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_REMAINING_ENGINEERING_BACKLOG.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_REMAINING_ENGINEERING_EXECUTION_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_REMAINING_ENGINEERING_EXECUTION_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_RISK_REGISTER.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_RISK_REGISTER.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_STAGE1_BASELINE_REPORT_TEMPLATE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_STAGE1_BASELINE_REPORT_TEMPLATE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P0_WEEK1_SPRINT_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P0_WEEK1_SPRINT_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/P1_CAPABILITY_BACKLOG_20260715.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/P1_CAPABILITY_BACKLOG_20260715.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/PX_CAPABILITY_BACKLOG_20260715.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/PX_CAPABILITY_BACKLOG_20260715.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/planning/SIMPLIFIED_TEMP_HARDCODE_REMEDIATION_PLAN_20260723.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/planning/SIMPLIFIED_TEMP_HARDCODE_REMEDIATION_PLAN_20260723.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol-reports/JDBC_PROTOCOL_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol-reports/JDBC_PROTOCOL_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol-reports/PROTO-003_PASSWORD_VERIFICATION_FIX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol-reports/PROTO-003_PASSWORD_VERIFICATION_FIX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol-reports/PROTO-004_COLUMN_TYPE_MAPPING_FIX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol-reports/PROTO-004_COLUMN_TYPE_MAPPING_FIX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol-reports/PROTO-005_ERROR_CODE_MAPPING_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol-reports/PROTO-005_ERROR_CODE_MAPPING_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol/JDBC_CONNECTION_COMMUNICATION_FIX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol/JDBC_CONNECTION_COMMUNICATION_FIX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol/JDBC_CONNECTION_FIX_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol/JDBC_CONNECTION_FIX_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol/PROTOCOL_DOCUMENTATION_INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol/PROTOCOL_DOCUMENTATION_INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol/SET_NAMES_PROTOCOL_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol/SET_NAMES_PROTOCOL_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol/SET_NAMES_UTF8_FIX_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol/SET_NAMES_UTF8_FIX_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/protocol/TX_READ_ONLY_FIX_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/protocol/TX_READ_ONLY_FIX_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/query-optimizer/QUERY_ENGINE_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/query-optimizer/QUERY_ENGINE_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/query-optimizer/query_optimizer_integration_summary.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/query-optimizer/query_optimizer_integration_summary.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/query-optimizer/query_optimizer_p0_implementation.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/query-optimizer/query_optimizer_p0_implementation.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE-001_CONCURRENCY_FIX_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE-001_CONCURRENCY_FIX_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE-001_DIRTY_PAGE_FLUSH_VERIFICATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE-001_DIRTY_PAGE_FLUSH_VERIFICATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE-001_FIX_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE-001_FIX_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE-003_TABLESPACE_DEFRAGMENTATION_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE-003_TABLESPACE_DEFRAGMENTATION_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE_ARCHITECTURE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE_ARCHITECTURE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE_MODULE_ARCHITECTURE_ANALYSIS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE_MODULE_ARCHITECTURE_ANALYSIS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE_MODULE_REFACTORING_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE_MODULE_REFACTORING_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE_OPTIMIZATION_TASKS.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE_OPTIMIZATION_TASKS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage-reports/STORAGE_WRAPPER_STORE_ANALYSIS_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage-reports/STORAGE_WRAPPER_STORE_ANALYSIS_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/PERSISTENCE_IMPLEMENTATION_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/PERSISTENCE_IMPLEMENTATION_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/STG-012_EXTENT_REUSE_IMPLEMENTATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/STG-012_EXTENT_REUSE_IMPLEMENTATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/STG-016_DYNAMIC_FORMAT_IMPLEMENTATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/STG-016_DYNAMIC_FORMAT_IMPLEMENTATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/STORAGE_DOCUMENTATION_INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/STORAGE_DOCUMENTATION_INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/STORAGE_ENGINE_IMPLEMENTATION_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/STORAGE_ENGINE_IMPLEMENTATION_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/STORAGE_ENGINE_INTEGRATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/STORAGE_ENGINE_INTEGRATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/ibdata1_independent_tablespace_mapping.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/ibdata1_independent_tablespace_mapping.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/storage_architecture_clarification.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/storage_architecture_clarification.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/storage/system_space_manager_final_architecture.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/storage/system_space_manager_final_architecture.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2025-03-16-xmysql-phase1-p0-implementation-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2025-03-16-xmysql-phase1-p0-implementation-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2025-03-16-xmysql-phase2-implementation-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2025-03-16-xmysql-phase2-implementation-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2025-03-16-xmysql-phase3-implementation-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2025-03-16-xmysql-phase3-implementation-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2025-03-16-xmysql-phase4-implementation-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2025-03-16-xmysql-phase4-implementation-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-03-16-xmysql-engine-buffer-pool-convergence-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-03-16-xmysql-engine-buffer-pool-convergence-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-03-17-query-opt-002-001-tdd-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-03-17-query-opt-002-001-tdd-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-03-17-xmysql-remaining-development-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-03-17-xmysql-remaining-development-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-04-17-kernel-correctness-p0-implementation-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-04-17-kernel-correctness-p0-implementation-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-13-p0-core-completion.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-13-p0-core-completion.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-15-innodb-record-format-persistence.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-15-innodb-record-format-persistence.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-15-p0-delivery-closure.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-15-p0-delivery-closure.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-15-xmysql-capability-priority-doc-refresh.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-15-xmysql-capability-priority-doc-refresh.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-15-xmysql-codebase-cleanup-implementation-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-15-xmysql-codebase-cleanup-implementation-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-16-jdbc-mysql-compatibility-closure.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-16-jdbc-mysql-compatibility-closure.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-19-p0-capability-closure.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-19-p0-capability-closure.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-22-p0-remaining-capability-closure.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-22-p0-remaining-capability-closure.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-25-datagrip-metadata-compatibility.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-07-25-datagrip-metadata-compatibility.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-08-22-mysql-compatibility-development-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-08-22-mysql-compatibility-development-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-09-21-global-compatibility-completion-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-09-21-global-compatibility-completion-plan.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-10-15-common-constants-unification-inventory.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-10-15-common-constants-unification-inventory.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-10-15-common-constants-unification-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-10-15-common-constants-unification-plan.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/2026-10-16-sqlparser-upgrade-implementation-plan.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/2026-10-16-sqlparser-upgrade-implementation-plan.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/DDLTestDemo.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/DDLTestDemo.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/InsertDataTestDemo.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/InsertDataTestDemo.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/InsertTestDemo.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/InsertTestDemo.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/MySQLDemo.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/MySQLDemo.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/SQLParserTestDemo.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/SQLParserTestDemo.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/SystemVariableTestDemo.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/classes/com/xmysql/server/demo/SystemVariableTestDemo.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/maven-status/maven-compiler-plugin/testCompile/default-testCompile/inputFiles.lst" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/maven-status/maven-compiler-plugin/testCompile/default-testCompile/inputFiles.lst" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/surefire-reports/TEST-com.xmysql.server.test.JdbcConnectionTest.xml" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/surefire-reports/TEST-com.xmysql.server.test.JdbcConnectionTest.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/surefire-reports/com.xmysql.server.test.JdbcConnectionTest.txt" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/surefire-reports/com.xmysql.server.test.JdbcConnectionTest.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/BaseIntegrationTest.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/BaseIntegrationTest.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/DDLOperationsTest.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/DDLOperationsTest.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/DataTypeTest.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/DataTypeTest.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/JdbcConnectionTest.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/JdbcConnectionTest.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/PerformanceTest.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/PerformanceTest.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/PreparedStatementTest.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/PreparedStatementTest.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/SQLParserUpgradeTest.class" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/target/test-classes/com/xmysql/server/test/SQLParserUpgradeTest.class" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/redo/redo.log" beforeDir="false" afterPath="$PROJECT_DIR$/redo/redo.log" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/scripts/sql-regex-audit/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/sql-regex-audit/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/dispatcher/enhanced_message_handler.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/dispatcher/enhanced_message_handler.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/dispatcher/feature_privilege_routing_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/dispatcher/feature_privilege_routing_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/dispatcher/query_dispatcher.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/dispatcher/query_dispatcher.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/dispatcher/system_variable_engine.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/dispatcher/system_variable_engine.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/dispatcher/system_variable_engine_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/dispatcher/system_variable_engine_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/account_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/account_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/account_metadata_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/account_metadata_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/admin_ast.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/admin_ast.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/admin_ast_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/admin_ast_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/admin_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/admin_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/alter_operation_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/alter_operation_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/alter_operation_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/alter_operation_compatibility_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/check_runtime.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/check_runtime.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/component_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/component_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/correlated_derived_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/correlated_derived_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/correlated_dml_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/correlated_dml_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/correlated_predicate_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/correlated_predicate_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/correlated_predicate_multiple_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/correlated_predicate_multiple_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/correlated_scalar_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/correlated_scalar_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/correlated_subquery_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/correlated_subquery_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/create_as_select_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/create_as_select_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/create_index_visibility_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/create_index_visibility_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/create_like_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/create_like_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/create_like_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/create_like_compatibility_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/cte_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/cte_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/CONVERGENCE.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/CONVERGENCE.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/P0_ENGINE_TEST_SPLIT_MANIFEST.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/P0_ENGINE_TEST_SPLIT_MANIFEST.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/plans/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/plans/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/superpowers/specs/2026-04-17-kernel-correctness-p0-design.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/superpowers/specs/2026-04-17-kernel-correctness-p0-design.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/transaction-reports/CRASH_RECOVERY_IMPLEMENTATION_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/transaction-reports/CRASH_RECOVERY_IMPLEMENTATION_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/transaction-reports/TRANSACTION_DOCUMENTATION_INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/transaction-reports/TRANSACTION_DOCUMENTATION_INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/transaction-reports/TXN-003_SAVEPOINT_IMPLEMENTATION_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/transaction-reports/TXN-003_SAVEPOINT_IMPLEMENTATION_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/transaction-reports/TXN-004_LONG_TRANSACTION_DETECTION_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/transaction-reports/TXN-004_LONG_TRANSACTION_DETECTION_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/transaction-reports/TXN_001_REDO_LOG_FIX_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/transaction-reports/TXN_001_REDO_LOG_FIX_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/transaction-reports/TXN_002_ROLLBACK_FIX_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/transaction-reports/TXN_002_ROLLBACK_FIX_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/transaction-reports/log-optimization-summary.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/transaction-reports/log-optimization-summary.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/volcano/VOLCANO_CLEANUP_CHANGELOG.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/volcano/VOLCANO_CLEANUP_CHANGELOG.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/volcano/VOLCANO_CLEANUP_FINAL_REPORT.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/volcano/VOLCANO_CLEANUP_FINAL_REPORT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/volcano/VOLCANO_DOCUMENTATION_INDEX.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/volcano/VOLCANO_DOCUMENTATION_INDEX.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/volcano/VOLCANO_MODEL_ANALYSIS_SUMMARY.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/volcano/VOLCANO_MODEL_ANALYSIS_SUMMARY.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/volcano/VOLCANO_MODEL_CLEANUP_PLAN.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/volcano/VOLCANO_MODEL_CLEANUP_PLAN.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docs/volcano/VOLCANO_MODEL_IMPLEMENTATION.md" beforeDir="false" afterPath="$PROJECT_DIR$/docs/volcano/VOLCANO_MODEL_IMPLEMENTATION.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/jdbc_client/TEST_README.md" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/TEST_README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/jdbc_client/快速参考.md" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/快速参考.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/jdbc_client/测试总结.md" beforeDir="false" afterPath="$PROJECT_DIR$/jdbc_client/测试总结.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/main.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/verify_p0_tooling_preflight.ps1" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/verify_p0_tooling_preflight.ps1" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/admin_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/admin_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/alter_index_timing_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/alter_index_timing_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/apply_operator_conditions_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/apply_operator_conditions_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/auto_increment_state.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/auto_increment_state.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/auto_increment_state_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/auto_increment_state_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/btree_sidecar_cleanup.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/btree_sidecar_cleanup.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/charset_introducer_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/charset_introducer_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/charset_introducer_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/charset_introducer_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/check_runtime_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/check_runtime_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/checkpoint_optimization_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/checkpoint_optimization_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/client_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/client_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/client_transaction_visibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/client_transaction_visibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/clustered_index_scanner.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/clustered_index_scanner.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/clustered_index_scanner_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/clustered_index_scanner_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/column_privilege_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/column_privilege_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/complex_select_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/complex_select_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/correlated_predicate_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/correlated_predicate_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/cte_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/cte_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/cte_executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/cte_executor.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/cte_plan_execution_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/cte_plan_execution_test.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/server/innodb/engine/data/_xmysql_auto_increment.json" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/data/_xmysql_auto_increment.json" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/date_extract_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/date_extract_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/ddl_lock_coordinator.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/ddl_lock_coordinator.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/ddl_lock_coordinator_parsed_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/ddl_lock_coordinator_parsed_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/dml_result_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/dml_result_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/date_extract_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/date_extract_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/ddl_lock_coordinator_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/ddl_lock_coordinator_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/derived_join_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/derived_join_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/derived_table_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/derived_table_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/dirty_page_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/dirty_page_manager.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/dml_executor_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/dml_executor_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/dml_index_sync_integration_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/dml_index_sync_integration_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/dml_operators.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/dml_operators.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/dml_operators_duplicate_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/dml_operators_duplicate_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/dml_operators_insert_parse_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/dml_operators_insert_parse_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/dml_operators_p0_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/dml_operators_p0_test.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/server/innodb/engine/enginx.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/enginx.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/execution_context.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/execution_context.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/enginx_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/enginx_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/event_scheduler.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/event_scheduler.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/event_scheduler_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/event_scheduler_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/execution_error.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/execution_error.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/execution_error_chain_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/execution_error_chain_test.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/fulltext_spatial_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/fulltext_spatial_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/fulltext_spatial_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/fulltext_spatial_compatibility_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/handler_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/handler_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/index_ddl_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/index_ddl_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_aux_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_aux_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_catalog_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_catalog_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_innodb_runtime_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_innodb_runtime_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_registry.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_registry.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_spatial_resource_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_spatial_resource_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/innodb_foreign_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/innodb_foreign_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/innodb_metrics_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/innodb_metrics_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/innodb_tablespaces_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/innodb_tablespaces_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/innodb_trx_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/innodb_trx_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/json_value_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/json_value_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/metadata_ast_filters_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/metadata_ast_filters_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/mysql_system_tables_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/mysql_system_tables_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/optimizer_cost_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/optimizer_cost_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/partition_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/partition_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/partition_routing.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/partition_routing.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/partitioned_btree_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/partitioned_btree_manager.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_io_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_io_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_registry.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_registry.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/persisted_variables_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/persisted_variables_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/replication_system_variables_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/replication_system_variables_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/select_executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/select_executor.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/select_join_executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/select_join_executor.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/session_expression_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/session_expression_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_binlog_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_binlog_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_create_database_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_create_database_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_filter.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_filter.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_parsing.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_parsing.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_relaylog_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_relaylog_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_replica_status_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_replica_status_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/sql_event_runtime.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/sql_event_runtime.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/sql_prepared_statement_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/sql_prepared_statement_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_helper.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_helper.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/stored_object_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/stored_object_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/stored_object_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/stored_object_compatibility_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/structured_alter_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/structured_alter_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/table_ddl_ast_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/table_ddl_ast_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/table_import_discard_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/table_import_discard_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/table_tablespace_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/table_tablespace_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/tablespace_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/tablespace_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/temporary_table_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/temporary_table_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/trigger_runtime.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/trigger_runtime.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/view_ast.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/view_ast.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/warning_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/warning_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/window_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/window_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/engine/window_query_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/window_query_compatibility.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/manager/optimizer_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/manager/optimizer_manager.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/manager/storage_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/manager/storage_manager.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/manager/system_variable_analyzer.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/manager/system_variable_analyzer.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/account_upgrade_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/account_upgrade_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/admin_upgrade_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/admin_upgrade_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/alter_upgrade_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/alter_upgrade_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_account.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_account.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_admin.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_admin.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_alter.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_alter.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_prepared.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_prepared.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_set_options.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_set_options.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_show_options.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_show_options.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_stored_object.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_stored_object.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_stored_program.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_stored_program.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_table_ddl.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_table_ddl.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/ast_view.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/ast_view.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/execution_parse.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/execution_parse.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_dbddl_and_column_type_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_dbddl_and_column_type_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_ddl_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_ddl_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_replication.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_replication.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_set_routing_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_set_routing_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_show_plan_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_show_plan_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_show_routing_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_show_routing_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_transaction.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_transaction.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/executor_transaction_statement_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/executor_transaction_statement_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/expression_eval_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/expression_eval_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/expression_hot_path_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/expression_hot_path_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/foreign_key_runtime.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/foreign_key_runtime.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/generated_column_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/generated_column_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/global_read_lock.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/global_read_lock.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/gtid_sql_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/gtid_sql_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/handler_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/handler_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/hash_operators_bench_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/hash_operators_bench_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/hash_operators_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/hash_operators_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/index_lookup_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/index_lookup_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/index_reading_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/index_reading_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/index_transaction_adapter.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/index_transaction_adapter.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/index_transaction_adapter_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/index_transaction_adapter_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_aggregate_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_aggregate_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_aux_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_aux_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_metadata_audit_probe_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_metadata_audit_probe_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_multi_table_privilege_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_multi_table_privilege_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/information_schema_optimizer_trace_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/information_schema_optimizer_trace_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/innodb_lock_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/innodb_lock_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/innodb_metrics_catalog.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/innodb_metrics_catalog.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/innodb_tablespaces_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/innodb_tablespaces_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/jdbc_persistence_integration_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/jdbc_persistence_integration_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/joined_dml_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/joined_dml_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/joined_dml_safety_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/joined_dml_safety_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/json_value_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/json_value_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/like_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/like_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/lock_wait_observability_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/lock_wait_observability_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/mysql_metadata_multi_table_privilege_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/mysql_metadata_multi_table_privilege_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/optimizer_bridge_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/optimizer_bridge_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/outer_join_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/outer_join_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/p0_composite_pk_dml_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/p0_composite_pk_dml_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/p0_secondary_index_select_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/p0_secondary_index_select_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/p0_sql_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/p0_sql_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/p0_table_sidecar_contract_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/p0_table_sidecar_contract_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/p0_transaction_jdbc_semantics_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/p0_transaction_jdbc_semantics_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/p1_composite_index_or_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/p1_composite_index_or_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/p1_sql_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/p1_sql_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/partition_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/partition_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/partition_storage_metadata.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/partition_storage_metadata.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/partitioned_btree_manager_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/partitioned_btree_manager_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_aux_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_aux_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_global_read_lock_wait_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_global_read_lock_wait_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_memory_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_memory_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_metadata_audit_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_metadata_audit_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_multi_table_privilege_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_multi_table_privilege_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_mutex_wait_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_mutex_wait_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_sync_instances_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_sync_instances_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_sync_instances_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_sync_instances_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_table_handles_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_table_handles_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_table_handles_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_table_handles_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/performance_schema_telemetry_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/performance_schema_telemetry_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/persistence_demo.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/persistence_demo.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/physical_plan_generation_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/physical_plan_generation_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/record_codec.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/record_codec.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/record_codec_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/record_codec_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/recovery_adapters.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/recovery_adapters.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/replication_commit_identity_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/replication_commit_identity_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/replication_control_privilege_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/replication_control_privilege_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/replication_engine_integration_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/replication_engine_integration_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/replication_filter_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/replication_filter_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/replication_integration.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/replication_integration.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/replication_session_concurrency_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/replication_session_concurrency_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/result.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/result.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/roles_graphml_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/roles_graphml_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/runtime_lock_metrics_integration_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/runtime_lock_metrics_integration_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/schema_fix_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/schema_fix_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/secondary_index_range_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/secondary_index_range_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/select_executor_auth_shortcut_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/select_executor_auth_shortcut_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/select_executor_index_merge_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/select_executor_index_merge_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/select_executor_projection_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/select_executor_projection_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/select_expression_compiler_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/select_expression_compiler_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/select_join_order_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/select_join_order_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_binlog_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_binlog_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_engine_status_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_engine_status_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_engine_status_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_engine_status_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_executor.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_executor_p0_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_executor_p0_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_filter_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_filter_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_master_status_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_master_status_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_master_status_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_master_status_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_parsing_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_parsing_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_replica_hosts_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_replica_hosts_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_replica_hosts_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_replica_hosts_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_replica_hosts_privilege_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_replica_hosts_privilege_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_replica_status_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_replica_status_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_replication_privilege_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_replication_privilege_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/show_where_filter.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/show_where_filter.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/simple_executor_record_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/simple_executor_record_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/slow_query_logger.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/slow_query_logger.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/slow_query_logger_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/slow_query_logger_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/sort_merge_join.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/sort_merge_join.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/sort_merge_join_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/sort_merge_join_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/source_binlog_privilege_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/source_binlog_privilege_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/stats_observer.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/stats_observer.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_adapter.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_adapter.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_adapter_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_adapter_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_checkpoint.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_checkpoint.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_checkpoint_p0_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_checkpoint_p0_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_constraints_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_constraints_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_executor.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_executor_p0_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_executor_p0_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_helper_p0_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_helper_p0_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_dml_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_example.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_example.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_expression_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_expression_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_index_helper.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_index_helper.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_index_helper_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_index_helper_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_index_metrics_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_index_metrics_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_persistence.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_persistence.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_persistence_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_persistence_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_wal.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_wal.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_wal_checksum_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/storage_integrated_wal_checksum_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/subquery_executor_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/subquery_executor_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/table_comment_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/table_comment_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/table_statistics_persistence.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/table_statistics_persistence.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/tablespace_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/tablespace_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/task_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/task_manager.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/transaction_journal.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/transaction_journal.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/type_function_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/type_function_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/unified_executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/unified_executor.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/unified_executor_build_tree_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/unified_executor_build_tree_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/unified_executor_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/unified_executor_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/volcano_batch_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/volcano_batch_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/volcano_builder_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/volcano_builder_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/volcano_executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/volcano_executor.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/volcano_refactor_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/volcano_refactor_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/warning_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/warning_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/window_function_executor.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/window_function_executor.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/xa_compatibility.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/xa_compatibility.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/xa_compatibility_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/xa_compatibility_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/engine/xa_persistence.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/engine/xa_persistence.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/manager/transaction_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/manager/transaction_manager.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/sql.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/sql.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/sql.y" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/sql.y" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/table_ddl_upgrade_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/table_ddl_upgrade_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/token.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/token.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/variable_upgrade_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/variable_upgrade_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/view_upgrade_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/view_upgrade_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/innodb/storage/store/ibd/ibd_file.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/storage/store/ibd/ibd_file.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/net/data/mysql/user.ibd" beforeDir="false" afterPath="$PROJECT_DIR$/server/net/data/mysql/user.ibd" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/net/decoupled_handler.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/net/decoupled_handler.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/net/decoupled_handler_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/net/decoupled_handler_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/observability/metrics/runtime.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/observability/metrics/runtime.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/replication/runtime.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/replication/runtime.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/server/replication/runtime_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/replication/runtime_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/sqlparser/y.output" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/sqlparser/y.output" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/storage/format/mvcc/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/storage/format/mvcc/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/innodb/storage/store/mvcc/README_TESTS.md" beforeDir="false" afterPath="$PROJECT_DIR$/server/innodb/storage/store/mvcc/README_TESTS.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server/net/mysql_server.go" beforeDir="false" afterPath="$PROJECT_DIR$/server/net/mysql_server.go" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -235,23 +492,23 @@
   </component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.0003258047882486" />
-      <entry key="MS500" value="1.283777083338761" />
-      <entry key="S2" value="2.7139385949761987" />
-      <entry key="S5" value="5.100441646640164" />
-      <entry key="S10" value="7.388251482485645" />
-      <entry key="S30" value="10.074998618733016" />
-      <entry key="S60" value="11.16128075882527" />
-      <entry key="M2" value="13.387239291976307" />
-      <entry key="M5" value="21.154636368123423" />
-      <entry key="M10" value="30.595932203569074" />
-      <entry key="M15" value="36.518016218981835" />
-      <entry key="M30" value="45.459118927829515" />
-      <entry key="H1" value="52.7267207521704" />
-      <entry key="H2" value="63.208525807064795" />
-      <entry key="H4" value="84.59079503726026" />
-      <entry key="D1" value="236.98784274181477" />
-      <entry key="W1" value="427.0518857056524" />
+      <entry key="MS100" value="1.0004849088844208" />
+      <entry key="MS500" value="1.2371541617484931" />
+      <entry key="S2" value="2.530706690227203" />
+      <entry key="S5" value="3.946015508484444" />
+      <entry key="S10" value="4.822964459214981" />
+      <entry key="S30" value="6.1370135919759505" />
+      <entry key="S60" value="7.093339701253445" />
+      <entry key="M2" value="7.875744258349028" />
+      <entry key="M5" value="8.518200219352178" />
+      <entry key="M10" value="9.628660354683248" />
+      <entry key="M15" value="12.07904691482342" />
+      <entry key="M30" value="21.021449339875794" />
+      <entry key="H1" value="35.00549857569214" />
+      <entry key="H2" value="56.126287949212184" />
+      <entry key="H4" value="88.11148699675589" />
+      <entry key="D1" value="262.4884697664698" />
+      <entry key="W1" value="472.7596502132201" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
@@ -261,35 +518,35 @@
       <entry key="S10" value="0.0" />
       <entry key="S30" value="0.0" />
       <entry key="S60" value="0.0" />
-      <entry key="M2" value="1.9533431449782667E-187" />
-      <entry key="M5" value="2.0716263057685746E-75" />
-      <entry key="M10" value="4.55151217263954E-38" />
-      <entry key="M15" value="1.2747855706585001E-25" />
-      <entry key="M30" value="3.570413940509571E-13" />
-      <entry key="H1" value="5.97529416261252E-7" />
-      <entry key="H2" value="7.731246477904869E-4" />
-      <entry key="H4" value="0.028301634235358086" />
-      <entry key="D1" value="1.0521734015894404" />
-      <entry key="W1" value="2.5597351328286306" />
+      <entry key="M2" value="3.0352385795724846E-224" />
+      <entry key="M5" value="3.9163106484876597E-90" />
+      <entry key="M10" value="1.9789670660442256E-45" />
+      <entry key="M15" value="1.5762522196984218E-30" />
+      <entry key="M30" value="1.25548883694696E-15" />
+      <entry key="H1" value="3.543287836827893E-8" />
+      <entry key="H2" value="1.8826651811272067E-4" />
+      <entry key="H4" value="0.01396604058280886" />
+      <entry key="D1" value="0.9353287485285015" />
+      <entry key="W1" value="2.517049395818466" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="0.9529379183322265" />
-      <entry key="MS500" value="1.2700066649824908" />
-      <entry key="S2" value="2.7060102574551608" />
-      <entry key="S5" value="5.09455452285388" />
-      <entry key="S10" value="7.38402796954274" />
-      <entry key="S30" value="10.073091647245532" />
-      <entry key="S60" value="11.160229549125559" />
-      <entry key="M2" value="13.386622840218845" />
-      <entry key="M5" value="21.154225330000816" />
-      <entry key="M10" value="30.595575745759632" />
-      <entry key="M15" value="36.51770382574312" />
-      <entry key="M30" value="45.45890236674302" />
-      <entry key="H1" value="52.72658968016507" />
-      <entry key="H2" value="63.20922159820277" />
-      <entry key="H4" value="84.61904612154956" />
-      <entry key="D1" value="238.03997555670858" />
-      <entry key="W1" value="429.61160824596743" />
+      <entry key="MS100" value="0.9597228710778205" />
+      <entry key="MS500" value="1.2262360193636732" />
+      <entry key="S2" value="2.524441109326233" />
+      <entry key="S5" value="3.942028640400999" />
+      <entry key="S10" value="4.820516644189989" />
+      <entry key="S30" value="6.135956549679223" />
+      <entry key="S60" value="7.092718633081833" />
+      <entry key="M2" value="7.875395379694164" />
+      <entry key="M5" value="8.518047383459553" />
+      <entry key="M10" value="9.628560290555487" />
+      <entry key="M15" value="12.07894269862302" />
+      <entry key="M30" value="21.02133050439431" />
+      <entry key="H1" value="35.005391186936095" />
+      <entry key="H2" value="56.12639145047685" />
+      <entry key="H4" value="88.12539002618142" />
+      <entry key="D1" value="263.42375527209066" />
+      <entry key="W1" value="475.27668618151375" />
     </decayedShown>
   </component>
   <component name="ProjectColorInfo">{
@@ -349,7 +606,7 @@
     "node.js.selected.package.eslint": "(autodetect)",
     "nodejs_package_manager_path": "npm",
     "run.configurations.included.in.services": "true",
-    "settings.editor.selected.configurable": "ml.llm.LLMThirdPartyAiProvidersConfigurable",
+    "settings.editor.selected.configurable": "ml.llm.AIAssistantPromptsLibrary",
     "to.speed.mode.migration.done": "true",
     "vue.rearranger.settings.migration": "true",
     "应用程序.DDLTestDemo.executor": "Run",
@@ -367,23 +624,6 @@
       <set>
         <option value="GoApplicationRunConfiguration" />
       </set>
-    </option>
-    <option name="configurationStatuses">
-      <map>
-        <entry key="GoApplicationRunConfiguration">
-          <value>
-            <map>
-              <entry key="go build github.com/zhukovaskychina/xmysql-server" value="STOPPED" />
-              <entry key="go build github.com/zhukovaskychina/xmysql-server/cmd/cluster_smoke_client" value="FAILED" />
-              <entry key="go build github.com/zhukovaskychina/xmysql-server/cmd/demo_btree_dead_lock" value="STOPPED" />
-              <entry key="go build github.com/zhukovaskychina/xmysql-server/cmd/demo_table_mapping" value="STOPPED" />
-              <entry key="go build github.com/zhukovaskychina/xmysql-server/cmd/integration_demo" value="FAILED" />
-              <entry key="go build github.com/zhukovaskychina/xmysql-server/cmd/mysql_test_client" value="STOPPED" />
-              <entry key="go build github.com/zhukovaskychina/xmysql-server/cmd/p0_metrics_endpoint" value="STOPPED" />
-            </map>
-          </value>
-        </entry>
-      </map>
     </option>
   </component>
   <component name="RunManager" selected="Go 测试.github.com/zhukovaskychina/xmysql-server/server/innodb/engine 中的 TestNestedLoopJoin_FullOuterJoin">

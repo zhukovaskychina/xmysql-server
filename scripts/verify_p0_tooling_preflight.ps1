@@ -102,8 +102,7 @@ $RequiredArtifacts = @(
     [PSCustomObject]@{ Workstream = "Delivery"; Type = "script"; Path = "scripts/run_p0_delivery_candidate.ps1" },
     [PSCustomObject]@{ Workstream = "Delivery"; Type = "script"; Path = "scripts/verify_p0_delivery_candidate.ps1" },
     [PSCustomObject]@{ Workstream = "Preflight"; Type = "script"; Path = "scripts/verify_p0_tooling_preflight_report.ps1" },
-    [PSCustomObject]@{ Workstream = "CI"; Type = "workflow"; Path = ".github/workflows/p0-evidence.yml" },
-    [PSCustomObject]@{ Workstream = "Reports"; Type = "doc"; Path = "reports/README.md" }
+    [PSCustomObject]@{ Workstream = "CI"; Type = "workflow"; Path = ".github/workflows/p0-evidence.yml" }
 )
 
 $ValidationChecks = @(
