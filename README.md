@@ -1,128 +1,223 @@
-# XMySQL Server
+<div align="center">
+  <img src="xmysql-logo.png" width="300" alt="XMySQL Server logo">
 
-XMySQL Server 是一个使用 Go 编写的实验性单机关系型数据库项目，提供 MySQL 兼容客户端协议，以及受 InnoDB 启发的存储与执行组件。项目面向数据库系统研究和工程实践，**不是 MySQL 的即插即用替代品**。
+  # XMySQL Server
 
-XMySQL Server is an experimental, single-node relational database written in Go. It provides a MySQL-compatible client protocol and an InnoDB-inspired storage and execution stack. The project is intended for database systems research and engineering; it is **not a drop-in replacement for MySQL**.
+  **An experimental, single-node relational database written in Go** — MySQL-compatible wire protocol on top of an InnoDB-inspired storage and execution engine.
 
-> **项目状态：** 项目仍在开发中，尚未完成生产就绪评审。请勿用于生产负载或不可恢复的数据。
->
-> **Project status:** Under active development and not yet production-ready. Do not use it for production workloads or data that cannot be recovered.
+  [English](README.md) · [简体中文](README.zh-CN.md)
 
-## 项目概览 | Overview
+  [![Go CI](https://github.com/zhukovaskychina/xmysql-server/actions/workflows/go.yml/badge.svg?branch=dev)](https://github.com/zhukovaskychina/xmysql-server/actions/workflows/go.yml)
+  [![Go Version](https://img.shields.io/badge/go-1.24%2B-00ADD8?logo=go)](https://go.dev/dl/)
+  [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+  [![Latest Release](https://img.shields.io/github/v/release/zhukovaskychina/xmysql-server?sort=semver)](https://github.com/zhukovaskychina/xmysql-server/releases)
+</div>
 
-项目主要包含以下部分：
+> [!WARNING]
+> XMySQL Server is under active development and **not production-ready**. Do not use it for production workloads or for data you cannot afford to lose. Compatibility with MySQL and InnoDB is partial and tracked in the [compatibility documents](docs/compatibility/mysql84_compatibility_matrix.md).
 
-The project includes the following areas:
+## Overview
 
-- Go 数据库服务与存储引擎 / Go database server and storage engine
-- MySQL 网络协议与会话管理 / MySQL wire protocol and session handling
-- SQL 解析、计划生成与执行 / SQL parsing, planning, and execution
-- 受 InnoDB 启发的页面、索引、事务与恢复组件 / InnoDB-inspired pages, indexes, transactions, and recovery components
-- 兼容性测试与运维验证工具 / Compatibility tests and operational verification tools
+XMySQL Server is a database systems project: a MySQL-compatible server that speaks the client/server protocol over the wire, backed by a storage engine and execution stack inspired by InnoDB. It is built for research, teaching, and engineering practice — a place to implement and verify ideas about storage layouts, concurrency control, recovery, and query execution in a codebase you can read end to end.
 
-以上内容介绍项目模块，不代表已完整兼容 MySQL 或 InnoDB。支持范围和已知限制见[能力与兼容性文档](docs/README.md)。
+It is **not** a drop-in replacement for MySQL. The supported SQL surface, protocol commands, and known gaps are documented explicitly so that expectations stay honest.
 
-These are project areas, not a claim of complete MySQL or InnoDB compatibility. See the [capability and compatibility documentation](docs/README.md) for scope and known limitations.
+## What works today
 
-## 架构 | Architecture
+These capabilities run on focused paths and are covered by Go or JDBC integration tests:
 
-主要请求路径如下：
+| Capability | Status | Notes |
+| --- | --- | --- |
+| **Client connections** | ✅ Works | MySQL handshake; connect with the mysql CLI, a JDBC driver, DataGrip, or any MySQL-compatible client |
+| **JDBC** | ✅ Works | Maven suite covering connections, system variables, prepared statements, metadata, DML/DDL, and transactions |
+| **CRUD** | ✅ Works | `INSERT` / `SELECT` / `UPDATE` / `DELETE`, including batch inserts and prepared-statement binding |
+| **Prepared statements** | ✅ Works | `PREPARE` / `EXECUTE` / `FETCH` / `RESET` / `CLOSE`, server-side cursors, `SEND_LONG_DATA` |
+| **Transactions** | ✅ Works | Explicit transactions, commit, rollback, savepoints |
+| **Common DDL** | ✅ Works | Databases, tables, indexes, primary/foreign keys, `SHOW` metadata queries |
+| **Replication / backup** | 🚧 Partial | Logical replication and backup tooling exist; not yet aligned with every MySQL event/plugin semantic |
 
-The main request path is:
+Per-command status is tracked in the [MySQL 8.4 command support baseline](docs/compatibility/mysql84_command_support.md).
 
-```text
-MySQL 客户端 / MySQL client → 网络与协议 / Network and protocol → 会话与分发 / Session and dispatcher
-                           → SQL 解析与执行 / SQL parsing and execution → 存储与事务 / Storage and transactions
+## Features
+
+| Area | What is implemented |
+| --- | --- |
+| **Protocol** | MySQL handshake, `COM_QUERY`, `COM_INIT_DB`, `COM_PING`, prepared statements (`PREPARE`/`EXECUTE`/`FETCH`/`RESET`/`CLOSE`), server-side cursors, `COM_RESET_CONNECTION`, partial binlog dump |
+| **SQL** | Parser and AST for DDL, DML and administrative statements; Volcano-model execution pipeline; query planning |
+| **Storage** | InnoDB-inspired pages, buffer pool with LRU eviction, B+Tree indexes, records and table spaces |
+| **Transactions** | Explicit transactions, commit/rollback, savepoints, MVCC visibility and locking |
+| **Durability** | Redo/undo logs, crash recovery, doublewrite handling |
+| **Operations** | Logical replication, backup tooling, structured logging, metrics and observability hooks |
+| **Testing** | Go unit and integration tests plus a Maven-based JDBC compatibility suite |
+
+Exact support status per command is tracked in [MySQL 8.4 command support](docs/compatibility/mysql84_command_support.md).
+
+## Performance
+
+Numbers below come from reproducible tests in this repository. They describe the current development stage and are **not** a benchmark against MySQL.
+
+| Workload | Rows | Time | Throughput |
+| --- | ---: | ---: | ---: |
+| Prepared `INSERT` (batches of 100) | 1,000 | 15.1–20.0 s | ~50–66 rows/s |
+| Full-table `SELECT` | 5,000 | 43 ms | ~116k rows/s |
+| `SELECT` with `WHERE` (scan) | 10,000 | 179 ms | ~56k rows/s |
+| `UPDATE` by primary key (batches of 100) | 1,000 | 40.4 s | ~25 rows/s |
+| `DELETE` | 1,000 | 1.86 s | ~540 rows/s |
+
+Measured on 2026-12-09 with a Windows 11 client and a WSL2 Ubuntu server on an Intel Core i5-13500H, JDK 17 with MySQL Connector/J, one connection over the local virtual network, and the default `jdbc_local.ini` (`flush_log_at_trx_commit=1`). One run per workload: treat these as an order-of-magnitude baseline, not a competitive benchmark.
+
+Writes are currently dominated by durability work: every auto-increment allocation rewrites and flushes `_xmysql_auto_increment.json`, and each statement flushes redo synchronously. Reads are served from the buffer pool and are roughly two orders of magnitude faster than writes. Removing the per-row state file and adding group commit are the obvious next steps.
+
+### Where the time goes
+
+- **Connections and protocol:** one session per connection with batched packet reads and writes; prepared statements reuse parsed plans and server-side cursor state instead of re-parsing.
+- **Execution:** a Volcano-model pipeline with batch-at-a-time operators; hash joins and hash aggregation have dedicated benchmarks on small and medium inputs.
+- **Storage:** an LRU buffer pool, B+Tree range scans, and a unified in-memory page layout that avoids extra serialization.
+- **Transactions and durability:** MVCC reads do not take locks; redo flushing follows `flush_log_at_trx_commit`; crash recovery replays redo/undo.
+- **Known costs:** write latency is dominated by per-row durability work, not parsing (parsing is roughly 17–25 µs per statement in the repository's recorded benchmark); sustained high-concurrency workloads have not been profiled.
+
+### Reproduce
+
+```bash
+# Go microbenchmarks (hash join, aggregation, concurrent insert, range scan, MVCC, DML codec)
+go test ./server/innodb/engine ./server/innodb/manager -run '^$' \
+  -bench '^(Benchmark(HashJoin_.*|HashAgg_.*|ConcurrentInsert|RangeQuery|MVCC_.*)|BenchmarkTableScanOperator|BenchmarkStorageIntegratedDMLExecutor_.*)$' \
+  -benchmem
+
+# End-to-end JDBC performance cases (server must be running on 3309)
+cd jdbc_client
+mvn test -Dtest=PerformanceTest
 ```
 
-架构图与模块说明见[架构图索引](docs/architecture-diagrams/README.md)和[文档中心](docs/README.md)。
+## Quick start
 
-See the [architecture diagram index](docs/architecture-diagrams/README.md) and the [documentation center](docs/README.md) for architecture diagrams and module notes.
+### Requirements
 
-## 环境要求 | Requirements
-
-- Go 1.24 或更高版本 / Go 1.24 or later
+- Go 1.24 or later
 - Git
-- 可选：运行 JDBC 集成测试需要 Java 17 或更高版本及 Maven / Optional: Java 17 or later and Maven for JDBC integration tests
+- Optional: Java 17+ and Maven for the JDBC test suite
 
-## 构建与测试 | Build and test
-
-在仓库根目录运行：
-
-Run from the repository root:
+### Build
 
 ```bash
 go build -o xmysql-server .
-go test ./server/dispatcher ./server/innodb/engine
 ```
 
-仓库 CI 会构建和测试 Go 包，并排除 `cmd/` 与 `client/`。完整命令见 [Go CI 工作流](.github/workflows/go.yml)。
+The repository also ships [`build.sh`](build.sh) / [`build.bat`](build.bat), which build the server and the CLI client into `dist/` and copy the default configuration files alongside them.
 
-The repository CI workflow builds and tests Go packages while excluding `cmd/` and `client/`. See the [Go CI workflow](.github/workflows/go.yml) for the exact commands.
+### Run
 
-## 本地运行 | Run locally
-
-`conf/jdbc_local.ini` 配置将服务绑定到 `127.0.0.1:3309`，并将数据库和日志文件写入工作区，供本地开发使用。启动前请检查配置中的路径，尤其是在与该配置说明不同的操作系统上运行时。
-
-The `conf/jdbc_local.ini` profile binds to `127.0.0.1:3309` and writes database and log files under the workspace. It is intended for local development. Check the configured paths before starting the server, especially on operating systems different from the profile's documented environment.
+The `conf/jdbc_local.ini` profile is intended for local development. It binds the server to `127.0.0.1:3309` and writes data and logs inside the workspace:
 
 ```bash
 go run . -configPath=conf/jdbc_local.ini
 ```
 
-服务会在当前终端前台运行，按 `Ctrl+C` 停止。使用 MySQL 兼容客户端连接 `127.0.0.1:3309`，并提供本地数据目录中已配置的账户。JDBC 测试的默认连接参数及覆盖方式见 [JDBC 测试说明](jdbc_client/TEST_README.md)。
+Check the paths in the profile before starting, especially on a different operating system. The server stays in the foreground; stop it with `Ctrl+C`.
 
-The server runs in the foreground; press `Ctrl+C` to stop it. Connect with a MySQL-compatible client at `127.0.0.1:3309` using an account available in the local data directory. See the [JDBC test guide](jdbc_client/TEST_README.md) for default connection settings and overrides.
+### Connect
 
-### JDBC 连接测试 | JDBC connectivity tests
-
-服务运行在 `3309` 端口时，可执行连接与系统变量专项测试：
-
-With the server running on port `3309`, run the focused connection and system-variable tests:
+Connect any MySQL-compatible client to `127.0.0.1:3309` using an account that exists in the local data directory:
 
 ```bash
+mysql -h 127.0.0.1 -P 3309 -u root
+```
+
+### Test
+
+```bash
+# Go packages (CI excludes cmd/ and client/)
+go test ./...
+
+# JDBC compatibility suite, with the server running on port 3309
 cd jdbc_client
 mvn test -Pjdbc-connectivity
 ```
 
-如果服务不可用或未启用口令校验，部分连接测试可能会跳过。判断结果时请检查 Surefire 报告中的执行数和跳过数。更多配置和全量测试说明见 [JDBC 测试指南](jdbc_client/TEST_README.md)。
+Some JDBC connection tests are skipped when the server is unavailable or does not enforce password authentication; check the executed and skipped counts in the Surefire report. See the [JDBC test guide](jdbc_client/TEST_README.md) for full-suite details.
 
-Some connection tests may be skipped if the server is unavailable or does not enforce password authentication. Check the executed and skipped counts in the Surefire report when interpreting results. See the [JDBC test guide](jdbc_client/TEST_README.md) for configuration and full-suite details.
+## Architecture
 
-## 文档 | Documentation
+A request travels through the following layers:
 
-建议从[文档中心](docs/README.md)开始，其中收录能力索引、兼容性边界、架构资料、开发指南和运维文档。
+```text
+MySQL client
+    │  MySQL wire protocol
+    ▼
+server/net ──────────► server/session ──► server/dispatcher
+    │                                          │
+    │                            SQL parse / plan / execute
+    ▼                                          ▼
+server/protocol                         server/innodb/engine
+                                               │
+                                   storage · transactions · recovery
+                                               ▼
+                                    server/innodb/storage
+```
 
-Start with the [documentation center](docs/README.md), which links to capability indexes, compatibility boundaries, architecture references, development guidance, and operations material.
-
-| 主题 / Topic | 文档 / Entry point |
+| Package | Responsibility |
 | --- | --- |
-| 项目能力与优先级 / Capabilities and priorities | [能力优先级索引 / Capability priority index](docs/planning/CAPABILITY_PRIORITY_INDEX_20260715.md) |
-| MySQL 兼容性边界 / MySQL compatibility boundaries | [兼容性边界记录 / Compatibility boundary record](docs/planning/COMPATIBILITY_REMAINING_BOUNDARIES_20260928.md) |
-| MySQL 8.4 协议与兼容说明 / MySQL 8.4 protocol and compatibility | [兼容性文档 / Compatibility documentation](docs/compatibility/mysql84_compatibility_matrix.md) |
-| 开发与运维文档 / Development and operations | [文档中心 / Documentation center](docs/README.md) |
+| [`server/net`](server/net) | Connection handling and MySQL wire protocol |
+| [`server/protocol`](server/protocol) | Packet encoding/decoding and protocol primitives |
+| [`server/session`](server/session) | Session state, variables, and transaction context |
+| [`server/dispatcher`](server/dispatcher) | Statement dispatch and execution entry point |
+| [`server/innodb/sqlparser`](server/innodb/sqlparser) | SQL lexer, parser, and AST |
+| [`server/innodb/plan`](server/innodb/plan) | Query planning |
+| [`server/innodb/engine`](server/innodb/engine) | Execution engine and statement handlers |
+| [`server/innodb/storage`](server/innodb/storage) | Pages, buffer pool, B+Tree, records, tablespaces |
+| [`server/replication`](server/replication) | Logical replication |
+| [`server/backup`](server/backup) | Backup and restore tooling |
+| [`server/observability`](server/observability) | Metrics, logging, compatibility instrumentation |
 
-历史计划和报告可能描述早期代码或测试结果。使用其中的状态结论前，请核对当前源码和可访问的测试证据。
+Deeper architecture notes live in the [docs center](docs/README.md) and the [architecture diagram index](docs/architecture-diagrams/README.md).
 
-Historical plans and reports may describe earlier code or test results. Check the current source and accessible test artifacts before relying on their status claims.
+## Project layout
 
-## 参与贡献 | Contributing
+```text
+.
+├── main.go              # Server entry point
+├── conf/                # Example configurations (my.ini, jdbc_local.ini, ...)
+├── server/              # Database server, engine, and storage
+├── client/              # Standalone Go CLI client (separate module)
+├── jdbc_client/         # Maven JDBC compatibility tests
+├── cmd/                 # Demos and operational tools
+├── docs/                # Documentation center
+├── scripts/             # Helper scripts
+└── build.sh / build.bat # Cross-platform build into dist/
+```
 
-欢迎提交问题报告和代码贡献。提交变更前请：
+## Documentation
 
-Contributions and issue reports are welcome. Before submitting a change:
+Start with the [documentation center](docs/README.md), the single navigation entry point for the repository.
 
-1. 对较大的改动，先提交 issue 或 discussion，明确范围和预期行为。 / For larger changes, open an issue or discussion to clarify scope and expected behavior.
-2. 保持改动聚焦；行为变更应包含相应测试。 / Keep changes focused and include tests for behavior changes.
-3. 运行相关 Go 测试；行为或支持范围变化时同步更新文档。 / Run relevant Go tests and update documentation when behavior or supported scope changes.
-4. 在 pull request 中列出执行过的命令及结果。 / List the commands run and their results in the pull request.
+| Topic | Entry point |
+| --- | --- |
+| Capability priorities and roadmap | [Capability priority index](docs/planning/CAPABILITY_PRIORITY_INDEX_20260715.md) |
+| MySQL compatibility boundaries | [Remaining boundaries](docs/planning/COMPATIBILITY_REMAINING_BOUNDARIES_20260928.md) |
+| MySQL 8.4 compatibility matrix | [Compatibility matrix](docs/compatibility/mysql84_compatibility_matrix.md) |
+| Command support baseline | [Command support](docs/compatibility/mysql84_command_support.md) |
+| Architecture and internals | [Architecture notes](docs/architecture/architecture_responsibility_separation.md) |
+| Coding standards | [Coding standards](docs/CODING_STANDARDS.md) · [Review checklist](docs/CODE_REVIEW_CHECKLIST.md) |
 
-请遵循[编码规范](docs/CODING_STANDARDS.md)和[代码评审清单](docs/CODE_REVIEW_CHECKLIST.md)。
+Historical plans and reports may describe earlier code or test results. Verify their conclusions against current source and accessible test artifacts before relying on them.
 
-Follow the repository's [coding standards](docs/CODING_STANDARDS.md) and [code review checklist](docs/CODE_REVIEW_CHECKLIST.md).
+## Project status
 
-## 许可证 | License
+- **Stage:** experimental, pre-1.0. The first tagged release is `v0.1.0`.
+- **Compatibility:** core CRUD, prepared statements, transactions, and common DDL run on focused paths; full MySQL 8.4 parity is not claimed.
+- **Known gaps:** tracked in [remaining compatibility boundaries](docs/planning/COMPATIBILITY_REMAINING_BOUNDARIES_20260928.md).
 
-本项目采用 [Apache License 2.0](LICENSE) 发布。
+## Contributing
 
-This project is distributed under the [Apache License 2.0](LICENSE).
+Contributions and issue reports are welcome. Before opening a pull request:
+
+1. For larger changes, open an issue first to agree on scope and expected behavior.
+2. Keep changes focused, and include tests for behavior changes.
+3. Run the relevant Go tests and update documentation when behavior or supported scope changes.
+4. List the commands you ran and their results in the pull request.
+
+Please follow the [coding standards](docs/CODING_STANDARDS.md) and the [code review checklist](docs/CODE_REVIEW_CHECKLIST.md).
+
+## License
+
+Released under the [Apache License 2.0](LICENSE).
