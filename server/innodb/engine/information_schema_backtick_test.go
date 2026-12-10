@@ -15,6 +15,9 @@ func TestInformationSchemaAcceptsBacktickQuotedIdentifiers(t *testing.T) {
 		"select * from `information_schema`.`tables`",
 		"select * from `information_schema`.`columns`",
 		"select * from `information_schema`.`statistics`",
+		"/* ApplicationName=DataGrip 2024.1 */ SELECT * FROM information_schema.tables",
+		"/* c */ SELECT * FROM `information_schema`.`schemata`",
+		"-- comment\nSELECT * FROM information_schema.tables",
 	}
 	for _, query := range queries {
 		result := <-executor.ExecuteQuery(nil, query, "app")
