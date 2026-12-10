@@ -35,6 +35,11 @@ func (e *XMySQLExecutor) executeInformationSchemaMetadataSelect(query string, se
 	}
 
 	lower := strings.ToLower(query)
+	// Routing below matches literal "schema.table" text, but clients such as
+	// DataGrip quote identifiers as `schema`.`table`. Strip backticks for the
+	// text-based checks; the AST guard above already decided this is a
+	// metadata query, and execution still uses the original query.
+	lower = strings.ReplaceAll(lower, "`", "")
 	var session server.MySQLServerSession
 	if len(sessions) > 0 {
 		session = sessions[0]
