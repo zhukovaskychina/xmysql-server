@@ -16,12 +16,38 @@ import (
 	"time"
 )
 
+// stripLeadingSQLComments returns the query with leading whitespace and SQL
+// comments removed. Clients such as DataGrip prefix statements with a
+// /* ApplicationName=... */ comment, which must not hide the leading verb
+// from the routing checks in executeInformationSchemaMetadataSelect.
+func stripLeadingSQLComments(query string) string {
+	s := strings.TrimSpace(query)
+	for {
+		switch {
+		case strings.HasPrefix(s, "/*"):
+			end := strings.Index(s[2:], "*/")
+			if end < 0 {
+				return s
+			}
+			s = strings.TrimSpace(s[2+end+2:])
+		case strings.HasPrefix(s, "--"), strings.HasPrefix(s, "#"):
+			nl := strings.IndexByte(s, '\n')
+			if nl < 0 {
+				return ""
+			}
+			s = strings.TrimSpace(s[nl+1:])
+		default:
+			return s
+		}
+	}
+}
+
 func (e *XMySQLExecutor) executeInformationSchemaMetadataSelect(query string, sessions ...server.MySQLServerSession) (*SelectResult, bool, error) {
 	// This compatibility handler is intentionally limited to read statements.
 	// Metadata table names can also appear in DDL/DML (for example
 	// TRUNCATE performance_schema.log_status); those statements must continue
 	// through the normal parser so their statement-specific semantics apply.
-	trimmed := strings.TrimSpace(strings.ToLower(query))
+	trimmed := stripLeadingSQLComments(strings.ToLower(query))
 	if !strings.HasPrefix(trimmed, "select") &&
 		!strings.HasPrefix(trimmed, "show") &&
 		!strings.HasPrefix(trimmed, "describe") &&
