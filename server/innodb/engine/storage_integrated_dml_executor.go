@@ -55,6 +55,8 @@ type StorageIntegratedDMLExecutor struct {
 	// 性能统计
 	stats *DMLExecutorStats
 
+	vectorIndexManager *VectorIndexManager
+
 	transactionChangeRecorder   func([]transactionDMLChange)
 	beforeTriggerObserver       func(string, string, string, int64, error)
 	afterTriggerExecutor        func(string, string, string, string) error
@@ -160,6 +162,12 @@ func (dml *StorageIntegratedDMLExecutor) SetCheckConstraintChecks(enabled bool) 
 func (dml *StorageIntegratedDMLExecutor) SetUniqueChecks(enabled bool) {
 	if dml != nil {
 		dml.uniqueChecks = enabled
+	}
+}
+
+func (dml *StorageIntegratedDMLExecutor) SetVectorIndexManager(manager *VectorIndexManager) {
+	if dml != nil {
+		dml.vectorIndexManager = manager
 	}
 }
 
@@ -1312,7 +1320,58 @@ func (dml *StorageIntegratedDMLExecutor) insertRowToStorage(
 	}
 
 	logger.Debugf(" 行成功插入到B+树，主键: %v", primaryKey)
+	dml.notifyVectorIndexInsert(primaryKey, row)
 	return dml.convertPrimaryKeyToUint64(primaryKey), nil
+}
+
+func (dml *StorageIntegratedDMLExecutor) vectorIndexTable() []byte {
+	if strings.TrimSpace(dml.schemaName) == "" {
+		return []byte(dml.tableName)
+	}
+	return []byte(dml.schemaName + "." + dml.tableName)
+}
+
+func (dml *StorageIntegratedDMLExecutor) notifyVectorIndexInsert(primaryKey interface{}, row *InsertRowData) {
+	if dml.vectorIndexManager == nil {
+		return
+	}
+	key, ok := storageKeyToBytes(primaryKey)
+	if !ok {
+		return
+	}
+	if err := dml.vectorIndexManager.OnInsert(dml.vectorIndexTable(), key, row); err != nil {
+		logger.Warnf("vector index insert hook failed for %s: %v", dml.vectorIndexTable(), err)
+	}
+}
+
+func (dml *StorageIntegratedDMLExecutor) notifyVectorIndexUpdate(oldKey, newKey interface{}, oldRow, newRow *InsertRowData) {
+	if dml.vectorIndexManager == nil {
+		return
+	}
+	oldKeyBytes, ok := storageKeyToBytes(oldKey)
+	if !ok {
+		return
+	}
+	newKeyBytes, ok := storageKeyToBytes(newKey)
+	if !ok {
+		return
+	}
+	if err := dml.vectorIndexManager.OnUpdate(string(dml.vectorIndexTable()), oldKeyBytes, newKeyBytes, oldRow, newRow); err != nil {
+		logger.Warnf("vector index update hook failed for %s: %v", dml.vectorIndexTable(), err)
+	}
+}
+
+func (dml *StorageIntegratedDMLExecutor) notifyVectorIndexDelete(primaryKey interface{}, row *InsertRowData) {
+	if dml.vectorIndexManager == nil {
+		return
+	}
+	key, ok := storageKeyToBytes(primaryKey)
+	if !ok {
+		return
+	}
+	if err := dml.vectorIndexManager.OnDelete(string(dml.vectorIndexTable()), key, row); err != nil {
+		logger.Warnf("vector index delete hook failed for %s: %v", dml.vectorIndexTable(), err)
+	}
 }
 
 // updateRowInStorage 在存储引擎中更新行
@@ -1411,6 +1470,7 @@ func (dml *StorageIntegratedDMLExecutor) updateRowInStorage(
 	}
 
 	logger.Debugf(" 行成功在B+树中更新")
+	dml.notifyVectorIndexUpdate(primaryKey, newPrimaryKey, existingRowData, updatedRowData)
 	return nil
 }
 
@@ -1489,6 +1549,7 @@ func (dml *StorageIntegratedDMLExecutor) deleteRowFromStorage(
 		}
 		return err
 	}
+	dml.notifyVectorIndexDelete(primaryKey, oldRowData)
 	return nil
 }
 

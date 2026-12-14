@@ -1269,6 +1269,12 @@ func (dml *StorageIntegratedDMLExecutor) evaluateExpression(expr sqlparser.Expr)
 		return nil, nil
 	case sqlparser.BoolVal:
 		return bool(v), nil
+	case *sqlparser.FuncExpr:
+		switch strings.ToUpper(v.Name.String()) {
+		case "STRING_TO_VECTOR", "TO_VECTOR", "VECTOR_TO_STRING", "FROM_VECTOR", "VECTOR_DIM":
+			return evaluateExpressionWithRow(v, map[string]interface{}{})
+		}
+		return nil, fmt.Errorf("不支持的表达式类型: %T", expr)
 	default:
 		return nil, fmt.Errorf("不支持的表达式类型: %T", expr)
 	}

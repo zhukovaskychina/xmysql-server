@@ -82,6 +82,7 @@ type XMySQLExecutor struct {
 	indexManager        *manager.IndexManager        // 索引管理器
 	storageManager      *manager.StorageManager      // 存储管理器
 	tableStorageManager *manager.TableStorageManager // 表存储映射管理器
+	vectorIndexManager  *VectorIndexManager          // 向量索引管理器
 	txManager           *manager.TransactionManager  // 事务管理器
 	lockManager         *manager.LockManager         // 锁等待诊断
 	metricsRecorder     *observabilitymetrics.RuntimeRecorder
@@ -786,6 +787,13 @@ func (e *XMySQLExecutor) SetAdditionalManagers(
 
 	logger.Debugf(" Additional managers set: IndexManager=%v, StorageManager=%v, TableStorageManager=%v",
 		indexManager != nil, storageManager != nil, tableStorageManager != nil)
+}
+
+func (e *XMySQLExecutor) SetVectorIndexManager(vectorIndexManager *VectorIndexManager) {
+	if e == nil {
+		return
+	}
+	e.vectorIndexManager = vectorIndexManager
 }
 
 func (e *XMySQLExecutor) getTransactionManager() (*manager.TransactionManager, error) {
