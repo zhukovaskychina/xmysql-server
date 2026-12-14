@@ -3,6 +3,7 @@ package engine
 import (
 	"container/heap"
 	"sort"
+	"sync"
 
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/basic"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/vector"
@@ -96,6 +97,54 @@ func exactTopKWithLoader(rows []*InsertRowData, query []byte, k int, metric vect
 		top.Offer(row, distance)
 	}
 	return top.Rows()
+}
+
+func exactTopKParallel(rows []*InsertRowData, query []byte, k int, metric vector.Metric, workers int) []*InsertRowData {
+	if k <= 0 {
+		return nil
+	}
+	if workers <= 0 || len(rows) < 10000 {
+		return exactTopK(rows, query, k, metric)
+	}
+	if workers > len(rows) {
+		workers = len(rows)
+	}
+
+	chunk := (len(rows) + workers - 1) / workers
+	parts := make([][]*InsertRowData, workers)
+	var wait sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		start := worker * chunk
+		if start >= len(rows) {
+			break
+		}
+		end := start + chunk
+		if end > len(rows) {
+			end = len(rows)
+		}
+		wait.Add(1)
+		go func(index int, part []*InsertRowData) {
+			defer wait.Done()
+			parts[index] = exactTopK(part, query, k, metric)
+		}(worker, rows[start:end])
+	}
+	wait.Wait()
+
+	merged := newVectorTopK(k, metric)
+	for _, part := range parts {
+		for _, row := range part {
+			raw, ok := vectorBytesFromRow(row, nil)
+			if !ok {
+				continue
+			}
+			distance, err := vector.Distance(query, raw, metric)
+			if err != nil {
+				continue
+			}
+			merged.Offer(row, distance)
+		}
+	}
+	return merged.Rows()
 }
 
 func vectorBytesFromRow(row *InsertRowData, load vectorLoader) ([]byte, bool) {
