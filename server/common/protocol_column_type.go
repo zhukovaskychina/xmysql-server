@@ -1,6 +1,9 @@
 package common
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // GetProtocolColumnTypeInfo returns the legacy text-result column metadata.
 // Prefix matching intentionally ignores display sizes, numeric scale and
@@ -47,6 +50,10 @@ func GetProtocolColumnTypeInfo(columnType string) (mysqlType byte, columnLength 
 	case strings.HasPrefix(columnType, "varbinary"):
 		mysqlType = COLUMN_TYPE_VAR_STRING
 		flags = uint16(BinaryFlag)
+	case strings.HasPrefix(columnType, "vector"):
+		mysqlType = COLUMN_TYPE_VECTOR
+		flags = uint16(BinaryFlag)
+		columnLength = vectorColumnByteLength(columnType)
 	case strings.HasPrefix(columnType, "tinyblob"), strings.HasPrefix(columnType, "tinytext"):
 		mysqlType = COLUMN_TYPE_TINY_BLOB
 	case strings.HasPrefix(columnType, "blob"), strings.HasPrefix(columnType, "text"):
@@ -90,4 +97,17 @@ func GetProtocolColumnTypeInfo(columnType string) (mysqlType byte, columnLength 
 		decimals = 31 // non-fixed scale in column-definition packets
 	}
 	return
+}
+
+func vectorColumnByteLength(columnType string) uint32 {
+	open := strings.IndexByte(columnType, '(')
+	closeParen := strings.IndexByte(columnType, ')')
+	if open < 0 || closeParen <= open {
+		return 0
+	}
+	dim, err := strconv.Atoi(strings.TrimSpace(columnType[open+1 : closeParen]))
+	if err != nil || dim <= 0 {
+		return 0
+	}
+	return uint32(dim * 4)
 }
