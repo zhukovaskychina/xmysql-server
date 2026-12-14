@@ -42,15 +42,16 @@
     <section class="slide slide--cover" data-title="封面" data-theme="light">
       <div class="slide__inner cover">
         <div class="cover__copy">
-          <p class="cover__tag rv" style="--d:.05s">XMySQL Server · 开发者预览</p>
+          <p class="cover__tag rv" style="--d:.05s">XMySQL Server · Go · 开发者预览</p>
           <h1 class="display cover__title rv" style="--d:.12s">
-            让 MySQL<br>不止会<span class="hl">存</span>，<br>还会<span class="hl hl--teal">搜</span>。
+            用 Go 从零实现<br>一个 <span class="hl">MySQL 兼容</span><br>数据库内核。
           </h1>
-          <p class="cover__lead rv" style="--d:.25s">用 Go 从协议层写到存储页的 MySQL 兼容数据库内核。<br>标准 MySQL 客户端直接连；向量检索正在进入内核。</p>
+          <p class="cover__quote rv" style="--d:.2s">不是为了重造一个 MySQL，而是为了真正看懂它。</p>
+          <p class="cover__lead rv" style="--d:.25s">不是代理、不是套壳：从握手包到 16 KB 页的 MySQL 兼容数据库内核。</p>
           <div class="cover__meta rv" style="--d:.36s">
             <span class="pill pill--solid">Apache 2.0</span>
             <span class="pill">43 万行 Go</span>
-            <span class="pill">MySQL 协议兼容</span>
+            <span class="pill">始于 2021</span>
             <span class="pill pill--warn">Vector Track A · 开发分支</span>
           </div>
         </div>
@@ -126,6 +127,10 @@
             <text class="svg-mono vec-label pop" style="--ad:1.86s" x="458" y="348">WAL</text>
             <text class="svg-mono frame__foot pop" style="--ad:1.2s" x="190" y="520">INDEX · BUFFER POOL · MVCC</text>
           </svg>
+        </div>
+        <div class="cover__why rv" style="--d:.42s">
+          <span class="cover__why-label">为什么写这个项目</span>
+          <p>用了很多年 MySQL：会写 SQL、会挑索引、会看执行计划，却始终隔着一层黑盒——一条 UPDATE 在 16 KB 的页里到底改了什么？MVCC 的 ReadView 怎样判断一行是否可见？Buffer Pool 淘汰一页之前发生了什么？崩溃之后，redo 与 undo 又如何把数据拉回一致？我想把这些问题从“背结论”变成“读代码”，于是用 Go 从握手包开始，一页一页写出协议、存储、事务、恢复、执行器与优化器。XMySQL 不是要替代 MySQL，而是一次彻底拆解：当你能亲手实现一个数据库，再回头看 MySQL 的文档与源码，看到的不再是名词，而是取舍。</p>
         </div>
       </div>
     </section>
@@ -239,11 +244,63 @@
       </div>
     </section>
 
-    <!-- 05 真内核 -->
+    <!-- 06 兼容程度 -->
+    <section class="slide slide--compat-levels" data-title="兼容程度" data-theme="light">
+      <div class="slide__inner">
+        <header class="s-head">
+          <p class="s-kicker rv">04 · 兼容程度</p>
+          <h2 class="display s-title rv" style="--d:.06s">MySQL 兼容，有刻度。</h2>
+        </header>
+        <div class="levels">
+          <div class="level level--on rv" style="--d:.12s">
+            <span class="level__tag">已跑通</span>
+            <h3>聚焦路径</h3>
+            <ul>
+              <li>增删改查 · 批量插入 · 预处理语句</li>
+              <li>服务端游标 · <code>SEND_LONG_DATA</code></li>
+              <li>显式事务 · 提交 / 回滚 / Savepoint</li>
+              <li>建库建表 · 索引 · 主键 / 唯一约束</li>
+              <li>SHOW 元数据 · information_schema 查询</li>
+              <li>mysql CLI · JDBC · DataGrip 连接</li>
+            </ul>
+          </div>
+          <div class="level level--part rv" style="--d:.18s">
+            <span class="level__tag">部分支持</span>
+            <h3>能力边界</h3>
+            <ul>
+              <li>binlog dump · GTID 过滤 · 逻辑复制</li>
+              <li>逻辑 / 物理备份与恢复工具</li>
+              <li>FULLTEXT 索引 · <code>MATCH … AGAINST</code></li>
+              <li>外键 / CHECK 的完整语义</li>
+              <li>部分 I_S / P_S 运行时生命周期</li>
+              <li>复制 / 备份未对齐全部插件语义</li>
+            </ul>
+          </div>
+          <div class="level level--off rv" style="--d:.24s">
+            <span class="level__tag">明确不承诺</span>
+            <h3>不吹的部分</h3>
+            <ul>
+              <li>完整 MySQL 8.4 / 9 兼容</li>
+              <li>生产可用 · 高可用集群</li>
+              <li>MyISAM / ARCHIVE / CSV 等非 InnoDB 引擎</li>
+              <li>未知命令显式返回 <code>ER_NOT_SUPPORTED_YET</code></li>
+              <li>逐命令状态 supported / partial 分开标注</li>
+            </ul>
+          </div>
+        </div>
+        <div class="levels__strip rv" style="--d:.3s">
+          <span class="mono-label">MYSQL 8.4 命令基线</span>
+          <p><code>COM_QUERY</code> · <code>COM_INIT_DB</code> · <code>COM_PING</code> · <code>COM_STMT_PREPARE / EXECUTE / FETCH / RESET / CLOSE</code> · <code>COM_STMT_SEND_LONG_DATA</code> · <code>COM_RESET_CONNECTION</code> · <code>COM_BINLOG_DUMP / GTID</code></p>
+          <span class="levels__evidence">Maven JDBC 套件 · 历史 77 条用例矩阵通过</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 真内核 -->
     <section class="slide slide--kernel" data-title="真内核" data-theme="light">
       <div class="slide__inner">
         <header class="s-head">
-          <p class="s-kicker rv">04 · 真内核</p>
+          <p class="s-kicker rv">05 · 真内核</p>
           <h2 class="display s-title rv" style="--d:.06s">不是代理，是一颗完整的<br>存储与执行内核。</h2>
         </header>
         <div class="arch rv" style="--d:.14s">
@@ -272,11 +329,167 @@
       </div>
     </section>
 
-    <!-- 06 体量 -->
+    <!-- 08 火山模型 -->
+    <section class="slide slide--volcano" data-title="火山模型" data-theme="light">
+      <div class="slide__inner">
+        <header class="s-head">
+          <p class="s-kicker rv">06 · 火山模型</p>
+          <h2 class="display s-title rv" style="--d:.06s">火山模型：<br class="br-m">一行一行拉，也一批一批拉。</h2>
+        </header>
+        <div class="volcano">
+          <div class="plan-tree rv" style="--d:.14s" aria-label="Volcano 执行计划树示意">
+            <div class="plan-pull">↑ Next() / NextBatch(maxRows) 逐层向上拉取</div>
+            <div class="op op--root"><span>Limit</span><small>offset · limit</small></div>
+            <span class="op-arrow" aria-hidden="true"></span>
+            <div class="op"><span>Projection</span><small>列裁剪 · 表达式求值</small></div>
+            <span class="op-arrow" aria-hidden="true"></span>
+            <div class="op"><span>HashAggregate</span><small>哈希聚合</small></div>
+            <span class="op-arrow" aria-hidden="true"></span>
+            <div class="op"><span>Filter</span><small>过滤条件 · 下推后执行</small></div>
+            <span class="op-arrow" aria-hidden="true"></span>
+            <div class="op op--leaf"><span>TableScan / IndexScan</span><small>16 KB 页 → Buffer Pool</small></div>
+          </div>
+          <div class="volcano__side">
+            <ul class="spec-list">
+              <li class="rv" style="--d:.16s"><strong>标准算子契约</strong><span><code>Operator</code>：Open → Next → Close；<code>BatchOperator</code>：<code>NextBatch(ctx, maxRows)</code> 按批拉取，减少逐行调用</span></li>
+              <li class="rv" style="--d:.22s"><strong>算子家族</strong><span>TableScan · IndexScan · Filter · Projection · HashJoin · NestedLoopJoin · HashAggregate · Sort · Limit · Apply · Subquery</span></li>
+              <li class="rv" style="--d:.28s"><strong>逻辑优化流水线</strong><span>表达式规范化 → 谓词下推 → 列裁剪 → 聚合消除 → 子查询优化 → 索引访问优化</span></li>
+              <li class="rv" style="--d:.34s"><strong>可复现基准</strong><span>哈希连接、哈希聚合、并发插入、范围扫描等 Go 微基准随仓提供</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 09 事务与 MVCC -->
+    <section class="slide slide--mvcc" data-title="事务与 MVCC" data-theme="dark">
+      <div class="slide__inner">
+        <header class="s-head">
+          <p class="s-kicker rv">07 · 事务与 MVCC</p>
+          <h2 class="display s-title rv" style="--d:.06s">读不加锁，写靠版本。</h2>
+        </header>
+        <div class="mvcc">
+          <div class="mvcc__diagram rv" style="--d:.14s">
+            <div class="rv-card">
+              <span class="mono-label">READ VIEW · 当前事务 TxID 110</span>
+              <div class="rv-card__fields">
+                <span><i>LowWaterMark</i><b>102</b></span>
+                <span><i>HighWaterMark</i><b>110</b></span>
+                <span><i>ActiveTxIDs</i><b>[102, 105]</b></span>
+              </div>
+            </div>
+            <div class="chain">
+              <div class="ver ver--hidden">
+                <span class="ver__id">v3 · trx 105</span>
+                <span class="ver__val">value = 'B'</span>
+                <span class="ver__verdict">活跃事务 → 不可见</span>
+              </div>
+              <div class="undo-link" aria-hidden="true"><span></span>undo</div>
+              <div class="ver ver--visible">
+                <span class="ver__id">v2 · trx 103</span>
+                <span class="ver__val">value = 'A1'</span>
+                <span class="ver__verdict">已提交且不在活跃集 → 可见</span>
+              </div>
+              <div class="undo-link" aria-hidden="true"><span></span>undo</div>
+              <div class="ver ver--old">
+                <span class="ver__id">v1 · trx 98</span>
+                <span class="ver__val">value = 'A'</span>
+                <span class="ver__verdict">低于低水位 → 可见但更旧</span>
+              </div>
+            </div>
+          </div>
+          <div class="mvcc__side">
+            <ul class="feature-list">
+              <li class="rv" style="--d:.16s"><strong>ReadView 可见性</strong><span>自身写入可见；低于低水位可见；高于高水位不可见；活跃集合内不可见。活跃 ID 同时支持 O(1) Map 与排序二分查找</span></li>
+              <li class="rv" style="--d:.22s"><strong>版本链与 Undo</strong><span>每条记录带事务版本，沿 undo 链回溯到对当前 ReadView 可见的最新版本</span></li>
+              <li class="rv" style="--d:.28s"><strong>锁与隔离</strong><span>S / X / IS / IX / U 锁 · Gap Lock · Next-Key Lock · 死锁检测 · Savepoint · 提交 / 回滚</span></li>
+              <li class="rv" style="--d:.34s"><strong>持久化</strong><span>redo / undo · checkpoint · doublewrite · 崩溃后重放恢复</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10 Buffer Pool -->
+    <section class="slide slide--bufferpool" data-title="Buffer Pool" data-theme="light">
+      <div class="slide__inner">
+        <header class="s-head">
+          <p class="s-kicker rv">08 · Buffer Pool</p>
+          <h2 class="display s-title rv" style="--d:.06s">Buffer Pool：把 16 KB 页留在内存里。</h2>
+        </header>
+        <div class="bp">
+          <div class="bp__diagram rv" style="--d:.14s">
+            <div class="bp-card">
+              <div class="bp-card__head"><span>BUFFER POOL</span><span class="mono-label">16 KB / PAGE</span></div>
+              <div class="bp-zones">
+                <div class="bp-zone bp-zone--young">
+                  <span class="bp-zone__name">Young · 热页</span>
+                  <div class="bp-pages"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                </div>
+                <div class="bp-zone bp-zone--old">
+                  <span class="bp-zone__name">Old · 冷页</span>
+                  <div class="bp-pages"><i></i><i class="is-dirty"></i><i></i><i></i></div>
+                </div>
+              </div>
+              <div class="bp-card__foot">
+                <span>新页先进入 Old（midpoint）</span>
+                <span>复用晋升 Young</span>
+                <span class="is-dirty">脏页淘汰前先刷盘</span>
+              </div>
+            </div>
+            <div class="bp-disk">
+              <span class="mono-label">DISK / TABLESPACE</span>
+              <span>按需读入 · RangePageLoad · PrefetchManager 异步预读</span>
+            </div>
+          </div>
+          <div class="bp__side">
+            <ul class="spec-list">
+              <li class="rv" style="--d:.16s"><strong>LRU 分区</strong><span>Young / Old 双区（midpoint insertion），<code>OldBlocksTime</code> 控制老化晋升，单页淘汰回调触发刷脏</span></li>
+              <li class="rv" style="--d:.22s"><strong>刷盘策略可插拔</strong><span>LSN 优先 · 年龄优先 · 大小优先 · 组合权重策略</span></li>
+              <li class="rv" style="--d:.28s"><strong>预读与自动调优</strong><span><code>PrefetchManager</code> 队列 + worker 预读；<code>AutoTuner</code> 按命中率与延迟调整 LRU / 刷盘参数</span></li>
+              <li class="rv" style="--d:.34s"><strong>可观测</strong><span>命中率 · 脏页比例 · 读写比 · checkpoint LSN</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 11 性能基线 -->
+    <section class="slide slide--perf" data-title="性能基线" data-theme="light">
+      <div class="slide__inner">
+        <header class="s-head">
+          <p class="s-kicker rv">09 · 性能基线</p>
+          <h2 class="display s-title rv" style="--d:.06s">不吹超越 MySQL，<br class="br-m">先把基线摊开。</h2>
+        </header>
+        <div class="perf">
+          <div class="perf__table rv" style="--d:.14s">
+            <div class="perf__head"><span>JDBC 端到端场景</span><span>数据量</span><span>耗时</span><span>吞吐</span></div>
+            <div class="perf__row"><span>预处理 INSERT（每批 100）</span><span>1,000 行</span><span>15.1–20.0 s</span><span class="is-write">~50–66 行/s</span></div>
+            <div class="perf__row"><span>全表 SELECT</span><span>5,000 行</span><span>43 ms</span><span class="is-read">~11.6 万行/s</span></div>
+            <div class="perf__row"><span>带 WHERE 的 SELECT（扫描）</span><span>10,000 行</span><span>179 ms</span><span class="is-read">~5.6 万行/s</span></div>
+            <div class="perf__row"><span>按主键 UPDATE（每批 100）</span><span>1,000 行</span><span>40.4 s</span><span class="is-write">~25 行/s</span></div>
+            <div class="perf__row"><span>DELETE</span><span>1,000 行</span><span>1.86 s</span><span>~540 行/s</span></div>
+          </div>
+          <div class="perf__side">
+            <div class="perf__note rv" style="--d:.2s">
+              <span class="mono-label">REALITY CHECK</span>
+              <p>读取走 Buffer Pool，比写入快约两个数量级；写入被逐行持久化拖住：每次自增分配都会重写并刷盘 <code>_xmysql_auto_increment.json</code>，且每条语句同步刷 redo。</p>
+            </div>
+            <div class="perf__note rv" style="--d:.27s">
+              <span class="mono-label">NEXT</span>
+              <p>去掉逐行状态文件、引入 group commit，是下一阶段最直接的优化方向。</p>
+            </div>
+            <p class="perf__meta rv" style="--d:.33s">2026-12-09 · Windows 11 客户端 + WSL2 Ubuntu · i5-13500H · JDK 17 / Connector/J · 单连接 · <code>flush_log_at_trx_commit=1</code> · 每场景单次运行。解析约 17–25 µs / 条语句。可复现基线，不是与 MySQL 的性能横评。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 12 体量 -->
     <section class="slide slide--numbers" data-title="体量" data-theme="light">
       <div class="slide__inner">
         <header class="s-head">
-          <p class="s-kicker rv">05 · 体量</p>
+          <p class="s-kicker rv">10 · 体量</p>
           <h2 class="display s-title rv" style="--d:.06s">约 43 万行 Go，<br>一颗内核的体量。</h2>
         </header>
         <div class="ledger rv" style="--d:.14s">
@@ -305,7 +518,7 @@
     <section class="slide slide--proof" data-title="可验证" data-theme="light">
       <div class="slide__inner">
         <header class="s-head">
-          <p class="s-kicker rv">06 · 可验证</p>
+          <p class="s-kicker rv">11 · 可验证</p>
           <h2 class="display s-title rv" style="--d:.06s">把“未实现”，<br>也变成可追踪的资产。</h2>
         </header>
         <div class="proof">
@@ -329,7 +542,7 @@
       <div class="slide__inner">
         <header class="s-head">
           <div class="s-kicker s-kicker--row rv">
-            <span>07 · 向量能力</span>
+            <span>12 · 向量能力</span>
             <span class="badge badge--amber"><i class="badge__dot"></i>开发分支已实现 · 验收中 · 未合入主干</span>
           </div>
           <h2 class="display s-title rv" style="--d:.06s">向量检索，<br class="br-m">正在长进内核里。</h2>
@@ -409,7 +622,7 @@
       <div class="slide__inner">
         <header class="s-head">
           <div class="s-kicker s-kicker--row rv">
-            <span>08 · 下一步</span>
+            <span>13 · 下一步</span>
             <span class="badge">公开设计稿 · 欢迎评审</span>
           </div>
           <h2 class="display s-title rv" style="--d:.06s">多模态与 RAG，<br>进入同一套 SQL。</h2>
@@ -450,7 +663,7 @@
     <section class="slide slide--compare" data-title="为什么是 XMySQL" data-theme="light">
       <div class="slide__inner">
         <header class="s-head">
-          <p class="s-kicker rv">09 · 对比</p>
+          <p class="s-kicker rv">14 · 对比</p>
           <h2 class="display s-title rv" style="--d:.06s">为什么是 XMySQL？</h2>
         </header>
         <div class="compare rv" style="--d:.14s">
@@ -505,7 +718,7 @@
     <section class="slide slide--goeco" data-title="Go 生态对比" data-theme="light">
       <div class="slide__inner">
         <header class="s-head">
-          <p class="s-kicker rv">10 · Go 生态</p>
+          <p class="s-kicker rv">15 · Go 生态</p>
           <h2 class="display s-title rv" style="--d:.06s">同样是 Go，<br class="br-m">路线各不相同。</h2>
         </header>
         <div class="compare compare--go rv" style="--d:.14s">
@@ -573,7 +786,7 @@
     <section class="slide slide--scope" data-title="适用边界" data-theme="light">
       <div class="slide__inner">
         <header class="s-head">
-          <p class="s-kicker rv">11 · 边界</p>
+          <p class="s-kicker rv">16 · 边界</p>
           <h2 class="display s-title rv" style="--d:.06s">先把边界，写在前面。</h2>
         </header>
         <div class="scope">
@@ -602,7 +815,7 @@
     <section class="slide slide--roadmap" data-title="路线图" data-theme="dark">
       <div class="slide__inner">
         <header class="s-head">
-          <p class="s-kicker rv">12 · 路线图</p>
+          <p class="s-kicker rv">17 · 路线图</p>
           <h2 class="display s-title rv" style="--d:.06s">接下来，一步一步。</h2>
         </header>
         <ol class="road">
@@ -630,7 +843,7 @@
     <section class="slide slide--cta" data-title="加入共建" data-theme="dark">
       <div class="slide__inner cta">
         <div class="cta__copy">
-          <p class="s-kicker rv">13 · 加入共建</p>
+          <p class="s-kicker rv">18 · 加入共建</p>
           <h2 class="display cta__title rv" style="--d:.06s">不换 MySQL 生态，<br>把向量检索做进内核。</h2>
           <p class="cta__lead rv" style="--d:.16s">从 2021 年写到今天。下一行代码，一起写。</p>
           <div class="cta__actions rv" style="--d:.24s">
