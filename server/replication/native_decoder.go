@@ -1795,7 +1795,7 @@ func splitNativeColumnMetadata(types []byte, raw []byte) ([][]byte, error) {
 
 func nativeDecoderMetadataWidth(typeCode byte, raw []byte) int {
 	switch typeCode {
-	case 4, 5, 17, 18, 19, 245, 255, 249, 250, 251, 252:
+	case 4, 5, 17, 18, 19, 20, 242, 245, 255, 249, 250, 251, 252:
 		return 1
 	case 0, 15, 16, 246, 253, 254:
 		return 2
@@ -1980,6 +1980,14 @@ func decodeNativeRowValuesWithPartial(table nativeDecoderTable, bitmap, nulls []
 		}
 		valueOffset := offset
 		offset = next
+		if typeCode == 242 {
+			if dimension, ok := table.vectorDimensionForColumn(index); ok {
+				raw, rawOK := value.([]byte)
+				if !rawOK || uint64(len(raw)) != 4*dimension {
+					return nil, nil, 0, fmt.Errorf("VECTOR column %s expected %d bytes for dimension %d, got %d bytes", column, 4*dimension, dimension, len(raw))
+				}
+			}
+		}
 		if typeCode == 254 && nativeDecoderBinaryStringColumn(table, index) {
 			value = append([]byte(nil), body[valueOffset:next]...)
 		}
@@ -1997,6 +2005,22 @@ func decodeNativeRowValuesWithPartial(table nativeDecoderTable, bitmap, nulls []
 		presentIndex++
 	}
 	return values, partialUpdates, offset, nil
+}
+
+func (t nativeDecoderTable) vectorDimensionForColumn(index int) (uint64, bool) {
+	if index < 0 || index >= len(t.types) || t.types[index] != 242 {
+		return 0, false
+	}
+	ordinal := 0
+	for position := 0; position < index; position++ {
+		if t.types[position] == 242 {
+			ordinal++
+		}
+	}
+	if ordinal >= len(t.vectorDimensions) {
+		return 0, false
+	}
+	return t.vectorDimensions[ordinal], true
 }
 
 func decodeNativeValue(typeCode byte, metadata []byte, unsigned, partial bool, body []byte, offset int) (interface{}, []JSONPartialUpdate, int, error) {
