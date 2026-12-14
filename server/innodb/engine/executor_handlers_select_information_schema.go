@@ -481,6 +481,11 @@ func (e *XMySQLExecutor) executeInformationSchemaMetadataSelect(query string, se
 			return nil, true, err
 		}
 		return e.executeMySQLSystemTableSelect(query, session, "engine_cost"), true, nil
+	case strings.Contains(lower, "mysql.xmysql_vector_indexes"):
+		if err := e.checkMySQLMetadataTableSelectPrivilege(session, "xmysql_vector_indexes"); err != nil {
+			return nil, true, err
+		}
+		return e.executeMySQLVectorIndexesSelect(query), true, nil
 	case strings.Contains(lower, "mysql.user"):
 		if err := e.checkMySQLMetadataTableSelectPrivilege(session, "user"); err != nil {
 			return nil, true, err
@@ -569,7 +574,7 @@ func informationSchemaInnoDBProcessTableNames() []string {
 }
 
 func mysqlMetadataTableNames() []string {
-	return []string{"user", "procs_priv", "proxies_priv", "db", "tables_priv", "columns_priv", "global_grants", "role_edges", "default_roles", "component", "password_history", "server_cost", "engine_cost"}
+	return []string{"user", "procs_priv", "proxies_priv", "db", "tables_priv", "columns_priv", "global_grants", "role_edges", "default_roles", "component", "password_history", "server_cost", "engine_cost", "xmysql_vector_indexes"}
 }
 
 // checkInformationSchemaProcessPrivileges applies the PROCESS boundary to

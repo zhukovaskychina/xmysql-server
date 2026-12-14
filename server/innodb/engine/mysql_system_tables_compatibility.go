@@ -12,6 +12,7 @@ func mysqlSystemTableVirtualDefinitions() map[string][]string {
 		"mysql.password_history": {"Host", "User", "Password_timestamp", "Password"},
 		"mysql.server_cost":      {"cost_name", "cost_value", "last_update", "comment", "default_value"},
 		"mysql.engine_cost":      {"engine_name", "device_type", "cost_name", "cost_value", "last_update", "comment", "default_value"},
+		"mysql.xmysql_vector_indexes": {"schema_name", "table_name", "index_name", "column_name", "dim", "metric", "m", "ef_construction", "state", "uuid", "build_lsn", "error_message"},
 	}
 }
 

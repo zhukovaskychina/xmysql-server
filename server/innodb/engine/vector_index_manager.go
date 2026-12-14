@@ -2,10 +2,14 @@ package engine
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -13,6 +17,26 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/vector"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/vectorindex"
 )
+
+// VectorIndexMeta is one row of mysql.xmysql_vector_indexes.
+type VectorIndexMeta struct {
+	SchemaName     string `json:"schema_name"`
+	TableName      string `json:"table_name"`
+	IndexName      string `json:"index_name"`
+	ColumnName     string `json:"column_name"`
+	Dim            int    `json:"dim"`
+	Metric         string `json:"metric"`
+	M              int    `json:"m"`
+	EfConstruction int    `json:"ef_construction"`
+	State          string `json:"state"`
+	UUID           string `json:"uuid"`
+	BuildLSN       uint64 `json:"build_lsn"`
+	ErrorMessage   string `json:"error_message"`
+}
+
+type vectorIndexCatalogFile struct {
+	Indexes []VectorIndexMeta `json:"indexes"`
+}
 
 // Vector index states persisted in mysql.xmysql_vector_indexes.
 const (
@@ -26,9 +50,11 @@ const (
 // VectorIndexManager owns the in-memory HNSW graphs and keeps them in sync
 // with DML. Index failures mark the index STALE; they never fail the DML.
 type VectorIndexManager struct {
-	mu      sync.Mutex
-	dataDir string
-	indexes map[string]*managedVectorIndex
+	mu          sync.Mutex
+	dataDir     string
+	catalogPath string
+	indexes     map[string]*managedVectorIndex
+	catalog     map[string]VectorIndexMeta
 }
 
 type managedVectorIndex struct {
@@ -49,10 +75,223 @@ type managedVectorIndex struct {
 }
 
 func NewVectorIndexManager(dataDir string) *VectorIndexManager {
-	return &VectorIndexManager{
-		dataDir: strings.TrimSpace(dataDir),
+	dataDir = strings.TrimSpace(dataDir)
+	manager := &VectorIndexManager{
+		dataDir: dataDir,
 		indexes: make(map[string]*managedVectorIndex),
+		catalog: make(map[string]VectorIndexMeta),
 	}
+	if dataDir != "" {
+		manager.catalogPath = filepath.Join(dataDir, "_xmysql_vector_indexes.json")
+		manager.loadCatalog()
+	}
+	return manager
+}
+
+func vectorIndexMetaKey(schemaName, tableName, indexName string) string {
+	return schemaName + "\x00" + tableName + "\x00" + indexName
+}
+
+func (m *VectorIndexManager) loadCatalog() {
+	raw, err := os.ReadFile(m.catalogPath)
+	if err != nil {
+		return
+	}
+	var file vectorIndexCatalogFile
+	if err := json.Unmarshal(raw, &file); err != nil {
+		logger.Warnf("parse vector index catalog failed: %v", err)
+		return
+	}
+	for _, meta := range file.Indexes {
+		m.catalog[vectorIndexMetaKey(meta.SchemaName, meta.TableName, meta.IndexName)] = meta
+	}
+}
+
+func (m *VectorIndexManager) saveCatalogLocked() error {
+	if m.catalogPath == "" {
+		return nil
+	}
+	rows := make([]VectorIndexMeta, 0, len(m.catalog))
+	for _, meta := range m.catalog {
+		rows = append(rows, meta)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].SchemaName != rows[j].SchemaName {
+			return rows[i].SchemaName < rows[j].SchemaName
+		}
+		if rows[i].TableName != rows[j].TableName {
+			return rows[i].TableName < rows[j].TableName
+		}
+		return rows[i].IndexName < rows[j].IndexName
+	})
+	data, err := json.MarshalIndent(vectorIndexCatalogFile{Indexes: rows}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal vector index catalog: %w", err)
+	}
+	tmpPath := m.catalogPath + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
+		return fmt.Errorf("write vector index catalog: %w", err)
+	}
+	if err := os.Rename(tmpPath, m.catalogPath); err != nil {
+		return fmt.Errorf("publish vector index catalog: %w", err)
+	}
+	return nil
+}
+
+// AddMeta inserts a PENDING catalog row and rejects duplicate index names.
+func (m *VectorIndexManager) AddMeta(meta VectorIndexMeta) error {
+	if m == nil {
+		return fmt.Errorf("vector index manager is nil")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := vectorIndexMetaKey(meta.SchemaName, meta.TableName, meta.IndexName)
+	if _, exists := m.catalog[key]; exists {
+		return fmt.Errorf("vector index %s already exists on %s.%s", meta.IndexName, meta.SchemaName, meta.TableName)
+	}
+	if meta.UUID == "" {
+		meta.UUID = newVectorIndexUUID()
+	}
+	m.catalog[key] = meta
+	return m.saveCatalogLocked()
+}
+
+// SetMetaState updates the lifecycle state and last error of a catalog row.
+func (m *VectorIndexManager) SetMetaState(schemaName, tableName, indexName, state, errorMessage string) error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := vectorIndexMetaKey(schemaName, tableName, indexName)
+	meta, exists := m.catalog[key]
+	if !exists {
+		return fmt.Errorf("vector index %s does not exist on %s.%s", indexName, schemaName, tableName)
+	}
+	meta.State = state
+	meta.ErrorMessage = errorMessage
+	m.catalog[key] = meta
+	return m.saveCatalogLocked()
+}
+
+// HasIndex reports whether the catalog already has an index with this name.
+func (m *VectorIndexManager) HasIndex(schemaName, tableName, indexName string) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, exists := m.catalog[vectorIndexMetaKey(schemaName, tableName, indexName)]
+	return exists
+}
+
+// CatalogRows returns the catalog in stable schema/table/index order.
+func (m *VectorIndexManager) CatalogRows() []VectorIndexMeta {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rows := make([]VectorIndexMeta, 0, len(m.catalog))
+	for _, meta := range m.catalog {
+		rows = append(rows, meta)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].SchemaName != rows[j].SchemaName {
+			return rows[i].SchemaName < rows[j].SchemaName
+		}
+		if rows[i].TableName != rows[j].TableName {
+			return rows[i].TableName < rows[j].TableName
+		}
+		return rows[i].IndexName < rows[j].IndexName
+	})
+	return rows
+}
+
+// InstallIndex makes a freshly built graph serve DML and point lookups.
+func (m *VectorIndexManager) InstallIndex(meta VectorIndexMeta, idx *vectorindex.Index) error {
+	if m == nil || idx == nil {
+		return fmt.Errorf("vector index manager and index are required")
+	}
+	wal, err := m.openIndexWAL(meta.SchemaName, meta.TableName, meta.ColumnName)
+	if err != nil {
+		return err
+	}
+	managed := &managedVectorIndex{
+		schemaName: meta.SchemaName,
+		tableName:  meta.TableName,
+		columnName: meta.ColumnName,
+		dim:        meta.Dim,
+		metric:     parseVectorIndexMetric(meta.Metric),
+		params:     vectorIndexParams(meta),
+		state:      VectorIndexReady,
+		idx:        idx,
+		wal:        wal,
+		nextID:     1,
+		byKey:      make(map[string]uint64),
+	}
+	for id, locator := range idx.LocatorSnapshot() {
+		managed.byKey[string(locator.Key)] = id
+		if id >= managed.nextID {
+			managed.nextID = id + 1
+		}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := vectorIndexKey(meta.SchemaName, meta.TableName, meta.ColumnName)
+	if existing := m.indexes[key]; existing != nil && existing.wal != nil {
+		_ = existing.wal.Close()
+	}
+	m.indexes[key] = managed
+	return nil
+}
+
+func vectorIndexParams(meta VectorIndexMeta) vectorindex.Params {
+	params := vectorindex.Params{
+		M:              meta.M,
+		EfConstruction: meta.EfConstruction,
+		MaxLevel:       16,
+		Metric:         parseVectorIndexMetric(meta.Metric),
+		Seed:           1,
+	}
+	if params.M <= 0 {
+		params.M = 16
+	}
+	if params.EfConstruction <= 0 {
+		params.EfConstruction = 64
+	}
+	return params
+}
+
+func parseVectorIndexMetric(metric string) vector.Metric {
+	parsed, err := vector.ParseMetric(metric)
+	if err != nil {
+		return vector.L2
+	}
+	return parsed
+}
+
+func (m *VectorIndexManager) openIndexWAL(schemaName, tableName, columnName string) (*vectorindex.WAL, error) {
+	if m.dataDir == "" {
+		return nil, nil
+	}
+	walPath := filepath.Join(m.dataDir, "vectorindex", fmt.Sprintf("%s.%s.%s.wal", schemaName, tableName, columnName))
+	if err := os.MkdirAll(filepath.Dir(walPath), 0o755); err != nil {
+		return nil, fmt.Errorf("create vector index WAL directory: %w", err)
+	}
+	return vectorindex.OpenWAL(walPath)
+}
+
+func newVectorIndexUUID() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "00000000-0000-4000-8000-000000000000"
+	}
+	raw[6] = (raw[6] & 0x0f) | 0x40
+	raw[8] = (raw[8] & 0x3f) | 0x80
+	encoded := hex.EncodeToString(raw[:])
+	return encoded[0:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:32]
 }
 
 func vectorIndexKey(schemaName, tableName, columnName string) string {
@@ -82,17 +321,11 @@ func (m *VectorIndexManager) RegisterIndex(schemaName, tableName, columnName str
 		nextID:     1,
 		byKey:      make(map[string]uint64),
 	}
-	if m.dataDir != "" {
-		walPath := filepath.Join(m.dataDir, "vectorindex", fmt.Sprintf("%s.%s.%s.wal", schemaName, tableName, columnName))
-		if err := os.MkdirAll(filepath.Dir(walPath), 0o755); err != nil {
-			return fmt.Errorf("create vector index WAL directory: %w", err)
-		}
-		wal, err := vectorindex.OpenWAL(walPath)
-		if err != nil {
-			return err
-		}
-		index.wal = wal
+	wal, err := m.openIndexWAL(schemaName, tableName, columnName)
+	if err != nil {
+		return err
 	}
+	index.wal = wal
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

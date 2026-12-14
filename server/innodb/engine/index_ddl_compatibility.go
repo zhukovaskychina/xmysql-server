@@ -44,6 +44,22 @@ func (e *XMySQLExecutor) executeRawStandaloneIndexCompatibility(ctx *ExecutionCo
 	if parseErr != nil || parsed == nil {
 		return false, nil
 	}
+	if vectorStatement, ok := parsed.AST.(*sqlparser.CreateVectorIndex); ok {
+		schema := trimIndexIdentifier(vectorStatement.Table.Qualifier.String())
+		if schema == "" {
+			schema = strings.TrimSpace(databaseName)
+		}
+		table := trimIndexIdentifier(vectorStatement.Table.Name.String())
+		if schema == "" || table == "" {
+			return true, fmt.Errorf("CREATE VECTOR INDEX requires database and table")
+		}
+		release, err := e.acquireDDLTableLocks(ctx, sessionFromExecutionContext(ctx), []string{schema + "." + table})
+		if err != nil {
+			return true, err
+		}
+		defer release()
+		return true, e.createVectorIndex(ctx, vectorStatement, databaseName)
+	}
 	statement, ok := parsed.AST.(*sqlparser.IndexDDLStatement)
 	if !ok {
 		return false, nil

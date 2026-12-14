@@ -2,8 +2,141 @@ package sqlparser
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
+
+// CreateVectorIndex is the parsed form of
+// CREATE VECTOR INDEX name ON table (column) USING HNSW WITH (...).
+type CreateVectorIndex struct {
+	Name           string
+	Table          TableName
+	Column         string
+	Using          string
+	Metric         string
+	M              int
+	EfConstruction int
+	Raw            string
+}
+
+func (node *CreateVectorIndex) iStatement() {}
+func (node *CreateVectorIndex) Format(buf *TrackedBuffer) {
+	if node != nil {
+		buf.Myprintf("create vector index %s on %v (%s)", node.Name, node.Table, node.Column)
+	}
+}
+func (node *CreateVectorIndex) walkSubtree(visit Visit) error {
+	if node == nil {
+		return nil
+	}
+	return Walk(visit, node.Table)
+}
+
+func tryParseVectorIndexForExecution(query string) (*CreateVectorIndex, bool, error) {
+	tokens, err := scanShowExecutionTokens(query)
+	if err != nil || len(tokens) < 2 {
+		return nil, false, err
+	}
+	if !strings.EqualFold(tokens[0].text, "create") || !strings.EqualFold(tokens[1].text, "vector") {
+		return nil, false, nil
+	}
+	statement := &CreateVectorIndex{Raw: query}
+	index := 2
+	if index >= len(tokens) || (!strings.EqualFold(tokens[index].text, "index") && !strings.EqualFold(tokens[index].text, "key")) {
+		return nil, true, fmt.Errorf("vector index name target missing")
+	}
+	index++
+	name, next, ok := parseShowQualifiedName(tokens, index)
+	if !ok || name.Name.String() == "" || name.Qualifier.String() != "" {
+		return nil, true, fmt.Errorf("invalid vector index name")
+	}
+	statement.Name = strings.Trim(name.Name.String(), "`")
+	index = next
+	if index >= len(tokens) || !strings.EqualFold(tokens[index].text, "on") {
+		return nil, true, fmt.Errorf("vector index ON target missing")
+	}
+	table, next, ok := parseShowQualifiedName(tokens, index+1)
+	if !ok || table.Name.String() == "" {
+		return nil, true, fmt.Errorf("vector index table target missing")
+	}
+	statement.Table = table
+	index = next
+	if index >= len(tokens) || tokens[index].text != "(" {
+		return nil, true, fmt.Errorf("vector index column list missing")
+	}
+	index++
+	if index >= len(tokens) || tokens[index].text == ")" {
+		return nil, true, fmt.Errorf("vector index column list invalid")
+	}
+	statement.Column = strings.Trim(tokens[index].text, "`")
+	index++
+	if index >= len(tokens) || tokens[index].text != ")" {
+		return nil, true, fmt.Errorf("vector index column list invalid")
+	}
+	index++
+	if index < len(tokens) && strings.EqualFold(tokens[index].text, "using") {
+		index++
+		if index >= len(tokens) {
+			return nil, true, fmt.Errorf("vector index USING target missing")
+		}
+		statement.Using = strings.Trim(tokens[index].text, "`")
+		index++
+	}
+	if index < len(tokens) && strings.EqualFold(tokens[index].text, "with") {
+		index++
+		if index >= len(tokens) || tokens[index].text != "(" {
+			return nil, true, fmt.Errorf("vector index option list missing")
+		}
+		index++
+		for index < len(tokens) && tokens[index].text != ")" {
+			if tokens[index].text == "," {
+				index++
+				continue
+			}
+			option := strings.ToLower(strings.Trim(tokens[index].text, "`"))
+			index++
+			if index >= len(tokens) || !isVectorIndexEqualsToken(tokens[index]) {
+				return nil, true, fmt.Errorf("vector index option %s requires a value", option)
+			}
+			index++
+			if index >= len(tokens) {
+				return nil, true, fmt.Errorf("vector index option %s requires a value", option)
+			}
+			value := tokens[index].text
+			index++
+			switch option {
+			case "metric":
+				statement.Metric = strings.Trim(value, "'\"")
+			case "m":
+				parsed, err := strconv.Atoi(strings.TrimSpace(value))
+				if err != nil || parsed <= 0 {
+					return nil, true, fmt.Errorf("vector index option m must be a positive integer")
+				}
+				statement.M = parsed
+			case "ef_construction":
+				parsed, err := strconv.Atoi(strings.TrimSpace(value))
+				if err != nil || parsed <= 0 {
+					return nil, true, fmt.Errorf("vector index option ef_construction must be a positive integer")
+				}
+				statement.EfConstruction = parsed
+			default:
+				return nil, true, fmt.Errorf("unknown vector index option %s", option)
+			}
+		}
+		if index >= len(tokens) {
+			return nil, true, fmt.Errorf("vector index option list is not closed")
+		}
+		index++
+	}
+	if index != len(tokens) {
+		return nil, true, fmt.Errorf("unexpected token after CREATE VECTOR INDEX")
+	}
+	return statement, true, nil
+}
+
+func isVectorIndexEqualsToken(token showExecutionToken) bool {
+	return token.text == "=" || token.kind == '='
+}
 
 type IndexDDLStatement struct {
 	Action      string
