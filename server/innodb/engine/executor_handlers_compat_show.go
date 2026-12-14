@@ -317,6 +317,15 @@ func (e *XMySQLExecutor) executeShowIndex(ctx *ExecutionContext, rawQuery string
 			rows = append(rows, []interface{}{tableName, nonUnique, name, position + 1, fmt.Sprint(column), "A", cardinalityValue, nil, nil, "", "BTREE", "", "", visibleValue, nil})
 		}
 	}
+	if e.vectorIndexManager != nil {
+		for _, meta := range e.vectorIndexManager.CatalogRows() {
+			if !strings.EqualFold(meta.SchemaName, databaseName) || !strings.EqualFold(meta.TableName, physicalTableName) {
+				continue
+			}
+			rows = append(rows, []interface{}{tableName, 1, meta.IndexName, 1, meta.ColumnName, "A", nil, nil, nil, "", "HNSW",
+				fmt.Sprintf("metric=%s m=%d ef_construction=%d", meta.Metric, meta.M, meta.EfConstruction), "", "YES", nil})
+		}
+	}
 	ctx.Results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Data: map[string]interface{}{"columns": columns, "rows": rows}, Message: fmt.Sprintf("Found %d indexes", len(rows))}
 }
 

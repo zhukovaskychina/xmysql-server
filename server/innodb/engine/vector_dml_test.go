@@ -20,6 +20,10 @@ func newVectorIndexedExecutor(t *testing.T) (*XMySQLEngine, server.MySQLServerSe
 		"app", "t", "v", 3, vector.L2,
 		vectorindex.Params{M: 16, EfConstruction: 64, MaxLevel: 16, Metric: vector.L2, Seed: 1},
 	))
+	require.NoError(t, e.QueryExecutor.vectorIndexManager.AddMeta(VectorIndexMeta{
+		SchemaName: "app", TableName: "t", IndexName: "idx_v", ColumnName: "v",
+		Dim: 3, Metric: "l2", M: 16, EfConstruction: 64, State: VectorIndexReady,
+	}))
 	return e, s
 }
 

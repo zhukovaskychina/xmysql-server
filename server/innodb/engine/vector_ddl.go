@@ -240,33 +240,38 @@ func (e *XMySQLExecutor) vectorIndexBuildMemBytes() int64 {
 	return defaultVectorIndexBuildMem
 }
 
-// executeMySQLVectorIndexesSelect projects mysql.xmysql_vector_indexes.
-func (e *XMySQLExecutor) executeMySQLVectorIndexesSelect(query string) *SelectResult {
-	defaults := []string{
-		"schema_name", "table_name", "index_name", "column_name",
-		"dim", "metric", "m", "ef_construction", "state",
-		"uuid", "build_lsn", "error_message",
-	}
-	columns := requestedInformationSchemaColumns(query, defaults)
+var vectorIndexTableColumns = []string{
+	"schema_name", "table_name", "index_name", "column_name",
+	"dim", "metric", "m", "ef_construction", "state",
+	"uuid", "build_lsn", "error_message",
+}
+
+func (e *XMySQLExecutor) vectorIndexCatalogValues() []map[string]interface{} {
 	rows := make([]map[string]interface{}, 0)
-	if e != nil && e.vectorIndexManager != nil {
-		for _, meta := range e.vectorIndexManager.CatalogRows() {
-			rows = append(rows, map[string]interface{}{
-				"SCHEMA_NAME":     meta.SchemaName,
-				"TABLE_NAME":      meta.TableName,
-				"INDEX_NAME":      meta.IndexName,
-				"COLUMN_NAME":     meta.ColumnName,
-				"DIM":             int64(meta.Dim),
-				"METRIC":          meta.Metric,
-				"M":               int64(meta.M),
-				"EF_CONSTRUCTION": int64(meta.EfConstruction),
-				"STATE":           meta.State,
-				"UUID":            meta.UUID,
-				"BUILD_LSN":       int64(meta.BuildLSN),
-				"ERROR_MESSAGE":   meta.ErrorMessage,
-			})
-		}
+	if e == nil || e.vectorIndexManager == nil {
+		return rows
 	}
+	for _, meta := range e.vectorIndexManager.CatalogRows() {
+		rows = append(rows, map[string]interface{}{
+			"SCHEMA_NAME":     meta.SchemaName,
+			"TABLE_NAME":      meta.TableName,
+			"INDEX_NAME":      meta.IndexName,
+			"COLUMN_NAME":     meta.ColumnName,
+			"DIM":             int64(meta.Dim),
+			"METRIC":          meta.Metric,
+			"M":               int64(meta.M),
+			"EF_CONSTRUCTION": int64(meta.EfConstruction),
+			"STATE":           meta.State,
+			"UUID":            meta.UUID,
+			"BUILD_LSN":       int64(meta.BuildLSN),
+			"ERROR_MESSAGE":   meta.ErrorMessage,
+		})
+	}
+	return rows
+}
+
+func projectVectorIndexRows(query, tableName string, defaults []string, rows []map[string]interface{}) *SelectResult {
+	columns := requestedInformationSchemaColumns(query, defaults)
 	projected := make([][]interface{}, 0, len(rows))
 	for _, values := range rows {
 		if !mysqlSystemTableValuesMatch(query, values) {
@@ -274,5 +279,37 @@ func (e *XMySQLExecutor) executeMySQLVectorIndexesSelect(query string) *SelectRe
 		}
 		projected = append(projected, projectInformationSchemaRow(columns, values))
 	}
-	return newInformationSchemaSelectResult("mysql.xmysql_vector_indexes", columns, projected)
+	return newInformationSchemaSelectResult(tableName, columns, projected)
+}
+
+// executeMySQLVectorIndexesSelect projects mysql.xmysql_vector_indexes.
+func (e *XMySQLExecutor) executeMySQLVectorIndexesSelect(query string) *SelectResult {
+	return projectVectorIndexRows(query, "mysql.xmysql_vector_indexes", vectorIndexTableColumns, e.vectorIndexCatalogValues())
+}
+
+func (e *XMySQLExecutor) executeInformationSchemaVectorIndexesSelect(query string) *SelectResult {
+	return projectVectorIndexRows(query, "information_schema.xmysql_vector_indexes", vectorIndexTableColumns, e.vectorIndexCatalogValues())
+}
+
+func (e *XMySQLExecutor) executeInformationSchemaVectorIndexProgressSelect(query string) *SelectResult {
+	defaults := []string{"schema_name", "table_name", "index_name", "state", "phase", "processed", "total"}
+	rows := make([]map[string]interface{}, 0)
+	if e != nil && e.vectorIndexManager != nil {
+		for _, meta := range e.vectorIndexManager.CatalogRows() {
+			processed := int64(0)
+			if index, _, _, ok := e.vectorIndexManager.Lookup(meta.SchemaName, meta.TableName, meta.ColumnName); ok && index != nil {
+				processed = int64(index.Len())
+			}
+			rows = append(rows, map[string]interface{}{
+				"SCHEMA_NAME": meta.SchemaName,
+				"TABLE_NAME":  meta.TableName,
+				"INDEX_NAME":  meta.IndexName,
+				"STATE":       meta.State,
+				"PHASE":       meta.State,
+				"PROCESSED":   processed,
+				"TOTAL":       processed,
+			})
+		}
+	}
+	return projectVectorIndexRows(query, "information_schema.xmysql_vector_index_progress", defaults, rows)
 }
