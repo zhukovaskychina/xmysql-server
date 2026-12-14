@@ -168,7 +168,7 @@ func forceEOF(yylex interface{}) {
 %token <bytes> TIME TIMESTAMP DATETIME YEAR
 %token <bytes> CHAR VARCHAR BOOL CHARACTER VARBINARY NCHAR
 %token <bytes> TEXT TINYTEXT MEDIUMTEXT LONGTEXT
-%token <bytes> BLOB TINYBLOB MEDIUMBLOB LONGBLOB JSON ENUM
+%token <bytes> BLOB TINYBLOB MEDIUMBLOB LONGBLOB JSON ENUM VECTOR
 %token <bytes> GEOMETRY POINT LINESTRING POLYGON GEOMETRYCOLLECTION MULTIPOINT MULTILINESTRING MULTIPOLYGON
 
 // Type Modifiers
@@ -668,6 +668,10 @@ column_type:
 | char_type
 | time_type
 | spatial_type
+| VECTOR length_opt
+  {
+    $$ = ColumnType{Type: string($1), Length: $2}
+  }
 
 numeric_type:
   int_type length_opt
