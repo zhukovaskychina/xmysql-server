@@ -28,6 +28,7 @@ type Index struct {
 	dim      int
 	rng      *rand.Rand
 	nodes    map[uint64]*hnswNode
+	locators map[uint64]Locator
 	entry    uint64
 	hasEntry bool
 	maxLevel int
@@ -39,8 +40,9 @@ func New(p Params, dim int) *Index {
 	return &Index{
 		params: p,
 		dim:    dim,
-		rng:    rand.New(rand.NewSource(p.Seed)),
-		nodes:  make(map[uint64]*hnswNode),
+		rng:      rand.New(rand.NewSource(p.Seed)),
+		nodes:    make(map[uint64]*hnswNode),
+		locators: make(map[uint64]Locator),
 	}
 }
 
@@ -154,6 +156,19 @@ func (idx *Index) Len() int {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 	return idx.live
+}
+
+func (idx *Index) Locator(nodeID uint64) (Locator, bool) {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	locator, ok := idx.locators[nodeID]
+	return locator, ok
+}
+
+func (idx *Index) setLocator(nodeID uint64, locator Locator) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	idx.locators[nodeID] = locator
 }
 
 func (idx *Index) sampleLevelLocked() int {
