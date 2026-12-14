@@ -84,6 +84,7 @@ func NewVectorIndexManager(dataDir string) *VectorIndexManager {
 	if dataDir != "" {
 		manager.catalogPath = filepath.Join(dataDir, "_xmysql_vector_indexes.json")
 		manager.loadCatalog()
+		manager.recoverIndexes()
 	}
 	return manager
 }
@@ -276,7 +277,7 @@ func (m *VectorIndexManager) openIndexWAL(schemaName, tableName, columnName stri
 	if m.dataDir == "" {
 		return nil, nil
 	}
-	walPath := filepath.Join(m.dataDir, "vectorindex", fmt.Sprintf("%s.%s.%s.wal", schemaName, tableName, columnName))
+	walPath := m.walPath(schemaName, tableName, columnName)
 	if err := os.MkdirAll(filepath.Dir(walPath), 0o755); err != nil {
 		return nil, fmt.Errorf("create vector index WAL directory: %w", err)
 	}

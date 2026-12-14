@@ -29,11 +29,13 @@
 
 `TestRecallAt10Acceptance` 在 `-short` 模式下跳过；默认 `go test ./server/innodb/vectorindex` 会执行。
 
-## 3. 主验收结果（100k × 128）
+## 3. 主验收结果（100k × 128，聚类数据口径）
+
+本节结论仅对聚类/embedding 类数据成立；设计文档未限定的 i.i.d. 高维门禁见第 5 节，本实现未在该分布上通过。
 
 | 指标 | 实测 |
 |---|---|
-| recall@10 | **0.9895**（≥ 0.95 门禁通过） |
+| recall@10 | **0.9895**（聚类口径 ≥ 0.95 门禁通过） |
 | 构建时间 | 33.15 s（单线程，进程内） |
 | 内存图数据 | 57 MiB（向量 + 邻接表；不含 map/对象开销） |
 | sidecar 持久化 | 3,817 页 × 16 KiB = 59 MiB（LOCATOR + NEIGHBOR + ELEMENT + META） |
@@ -49,11 +51,17 @@
 
 在 20k 规模下 ANN 约为精确扫描的 **8.4 倍**吞吐；优势随数据量增长扩大。
 
+**口径说明**：两个基准都只测内存 HNSW 核心与内存暴力距离，不含聚簇索引全表扫描、事务可见性过滤、WHERE 求值和结果重排。当前 `tryVectorIndexScan` 仍通过候选键过滤整表扫描（Task 22 裁定），因此 1M 行表的端到端查询不会得到这里的 8.4 倍加速；端到端点查优化（`SearchWithFetch`）未在 Track A 接入。
+
 复现：
 
 ```bash
 go test ./server/innodb/vectorindex -bench 'BenchmarkHNSWSearch|BenchmarkExactScan' -benchmem -run '^$'
 ```
+
+## 4.1 大向量溢出
+
+行编码超过 8126 字节时，DML 会把向量列写入 blob 页链（`OffPageRef`），读取扫描器透明解析回 `[]byte`；4096 维插入与精确检索由 `TestVectorOverflowInsertAndExactQuery` 覆盖。sidecar HNSW 的 ELEMENT 页仍受 16KB 单页限制，约 4000 维以上的向量无法建 ANN 索引，`CREATE VECTOR INDEX` 会返回明确的页容量错误；精确检索不受影响。
 
 ## 5. 数据分布敏感性
 
@@ -93,7 +101,8 @@ Track A 未在本环境执行 1M × 768 验收，原因是单线程构建耗时�
 
 | 项 | 状态 |
 |---|---|
-| 100k×128 recall@10 ≥ 0.95（M=16，efC=64，ef=100） | 通过（0.9895） |
+| 100k×128 recall@10 ≥ 0.95（M=16，efC=64，ef=100，聚类数据） | 通过（0.9895） |
+| 设计文档未限定分布的 recall@10 ≥ 0.95 | 未通过（i.i.d. 正态 0.5125、均匀 0.4045） |
 | 基准可复现，ANN 优于精确扫描 | 通过 |
 | `-short` 跳过慢验收 | 通过 |
 | 构建时间/索引大小/P50/P99 记录 | 通过 |

@@ -667,6 +667,7 @@ func (dml *StorageIntegratedDMLExecutor) scanRowsForTableConditions(
 	}
 
 	scanner := NewClusteredIndexScanner(btreeManager, tableMeta)
+	scanner.SetVectorLoader(newOffPageVectorLoader(dml.storageManager))
 	rows, err := scanner.ScanWithStorageKeys(ctx, whereConditions)
 	if err != nil {
 		return nil, err

@@ -561,6 +561,7 @@ func (se *SelectExecutor) scanStorageRows(ctx context.Context, tableMeta *metada
 	}
 
 	scanner := NewClusteredIndexScanner(btreeManager, tableMeta)
+	scanner.SetVectorLoader(newOffPageVectorLoader(se.storageManager))
 	scanConditions := se.whereConditions
 	deferApplyWhere := se.whereRequiresRowExpressionEvaluation() || hasPendingClientChanges
 	if hasPendingClientChanges {

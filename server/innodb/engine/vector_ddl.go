@@ -126,9 +126,18 @@ func (e *XMySQLExecutor) createVectorIndex(ctx *ExecutionContext, stmt *sqlparse
 		return fail(fmt.Errorf("open table for vector index build: %w", err))
 	}
 	scanner := NewClusteredIndexScanner(btreeManager, tableMeta)
-	source := &clusteredVectorRowSource{scanner: scanner, column: columnName, schema: schemaName, table: tableName}
+	scanner.SetVectorLoader(newOffPageVectorLoader(e.storageManager))
+	source := &clusteredVectorRowSource{
+		scanner:      scanner,
+		column:       columnName,
+		schema:       schemaName,
+		table:        tableName,
+		dim:          dim,
+		m:            m,
+		memoryBudget: e.vectorIndexBuildMemBytes(),
+	}
 
-	finalPath := filepath.Join(e.getDataDir(), "vectorindex", fmt.Sprintf("%s.%s.%s.vec", schemaName, tableName, columnName))
+	finalPath := vectorIndexSidecarPath(e.getDataDir(), schemaName, tableName, columnName)
 	tmpPath := finalPath + ".tmp"
 	if err := os.MkdirAll(filepath.Dir(finalPath), 0o755); err != nil {
 		return fail(fmt.Errorf("create vector index directory: %w", err))
@@ -170,16 +179,25 @@ func (e *XMySQLExecutor) createVectorIndex(ctx *ExecutionContext, stmt *sqlparse
 }
 
 type clusteredVectorRowSource struct {
-	scanner *ClusteredIndexScanner
-	column  string
-	schema  string
-	table   string
+	scanner      *ClusteredIndexScanner
+	column       string
+	schema       string
+	table        string
+	dim          int
+	m            int
+	memoryBudget int64
 }
 
 func (s *clusteredVectorRowSource) ForEach(ctx context.Context, fn func(key []byte, vec []byte) error) error {
 	rows, err := s.scanner.ScanWithStorageKeys(ctx, nil)
 	if err != nil {
 		return err
+	}
+	if s.memoryBudget > 0 {
+		estimate := int64(len(rows)) * (int64(4*s.dim) + int64(8*s.m) + 128)
+		if estimate > s.memoryBudget {
+			return fmt.Errorf("ER_VECTOR_INDEX_BUILD_MEMORY: estimated %d bytes for %d vectors exceeds vector_index_build_mem %d", estimate, len(rows), s.memoryBudget)
+		}
 	}
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {

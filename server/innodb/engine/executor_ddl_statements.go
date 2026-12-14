@@ -666,6 +666,11 @@ func (e *XMySQLExecutor) alterTableIndexDDL(dbName, tableName, query string, for
 		return false, nil
 	}
 	operation := alter.Operations[0]
+	if operation.Kind == sqlparser.AlterOperationDropIndex {
+		if handled, err := e.dropVectorIndexIfPresent(dbName, tableName, operation.Name); handled {
+			return true, err
+		}
+	}
 	definition := strings.ToLower(operation.Definition)
 	switch operation.Kind {
 	case sqlparser.AlterOperationAddIndex:
