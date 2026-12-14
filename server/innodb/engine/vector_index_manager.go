@@ -350,6 +350,58 @@ func (m *VectorIndexManager) Index(schemaName, tableName, columnName string) (*v
 	return index.idx, true
 }
 
+// Lookup returns the live graph, metric, and state for a vector column.
+func (m *VectorIndexManager) Lookup(schemaName, tableName, columnName string) (*vectorindex.Index, vector.Metric, string, bool) {
+	if m == nil {
+		return nil, 0, "", false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	index := m.indexes[vectorIndexKey(schemaName, tableName, columnName)]
+	if index == nil {
+		return nil, 0, "", false
+	}
+	return index.idx, index.metric, index.state, true
+}
+
+// MarkStaleByIndex marks the named index STALE, falling back to every managed
+// index on the table when the catalog has no row for a programmatically
+// registered test index.
+func (m *VectorIndexManager) MarkStaleByIndex(schemaName, tableName, indexName, reason string) error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	matched := false
+	for key, meta := range m.catalog {
+		if !strings.EqualFold(meta.SchemaName, schemaName) || !strings.EqualFold(meta.TableName, tableName) || !strings.EqualFold(meta.IndexName, indexName) {
+			continue
+		}
+		matched = true
+		meta.State = VectorIndexStale
+		meta.ErrorMessage = reason
+		m.catalog[key] = meta
+		if index := m.indexes[vectorIndexKey(meta.SchemaName, meta.TableName, meta.ColumnName)]; index != nil {
+			index.state = VectorIndexStale
+			index.errorMessage = reason
+		}
+	}
+	if !matched {
+		for _, index := range m.indexes {
+			if strings.EqualFold(index.schemaName, schemaName) && strings.EqualFold(index.tableName, tableName) {
+				index.state = VectorIndexStale
+				index.errorMessage = reason
+				matched = true
+			}
+		}
+	}
+	if !matched {
+		return fmt.Errorf("vector index %s does not exist on %s.%s", indexName, schemaName, tableName)
+	}
+	return m.saveCatalogLocked()
+}
+
 // State reports the lifecycle state and last error for a vector column.
 func (m *VectorIndexManager) State(schemaName, tableName, columnName string) (string, string) {
 	if m == nil {

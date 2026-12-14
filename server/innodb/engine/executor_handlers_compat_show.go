@@ -2067,6 +2067,7 @@ func (e *XMySQLExecutor) executeExplainQuery(ctx *ExecutionContext, query, datab
 	}
 
 	tableName, schemaName := "", databaseName
+	var explainSelect *sqlparser.Select
 	if parsed, parseErr := sqlparser.ParseForExecution(query); parseErr == nil {
 		if explain, ok := parsed.AST.(*sqlparser.ExplainStatement); ok {
 			if !explain.Table.IsEmpty() {
@@ -2076,6 +2077,9 @@ func (e *XMySQLExecutor) executeExplainQuery(ctx *ExecutionContext, query, datab
 				}
 			}
 			if explain.Statement != nil {
+				if selectStatement, ok := explain.Statement.(*sqlparser.Select); ok {
+					explainSelect = selectStatement
+				}
 				if refs, refErr := sqlparser.CollectObjectReferences(explain.Statement, databaseName); refErr == nil && len(refs) > 0 {
 					schemaName, tableName = refs[0].Schema, refs[0].Name
 				}
@@ -2142,6 +2146,10 @@ func (e *XMySQLExecutor) executeExplainQuery(ctx *ExecutionContext, query, datab
 	extra := ""
 	if selectedKey != nil {
 		extra = "Using index condition"
+	}
+	if detail, ok := e.vectorIndexExplainDetail(explainSelect, schemaName, tableName); ok {
+		accessType = "vector index scan"
+		extra = detail
 	}
 	rows := [][]interface{}{{int64(1), "SIMPLE", tableName, partitions, accessType, nullIfEmpty(possibleKeys), selectedKey, keyLength, nil, rowCount, float64(100), extra}}
 	ctx.Results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Data: map[string]interface{}{"columns": columns, "rows": rows}, Message: "EXPLAIN completed"}

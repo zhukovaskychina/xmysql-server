@@ -43,6 +43,8 @@ type SelectExecutor struct {
 	// 查询相关
 	logicalPlan             plan.LogicalPlan
 	physicalPlan            *manager.PlanNode
+	selectStmt              *sqlparser.Select
+	vectorIndexes           *VectorIndexManager
 	tableName               string
 	schemaName              string
 	whereConditions         []string
@@ -167,6 +169,7 @@ func (se *SelectExecutor) ExecuteSelect(ctx context.Context, stmt *sqlparser.Sel
 func (se *SelectExecutor) resetExecutionState() {
 	se.schemaName = ""
 	se.tableName = ""
+	se.selectStmt = nil
 
 	se.whereConditions = nil
 	se.whereExpression = nil
@@ -200,6 +203,7 @@ func (se *SelectExecutor) setStoredFunctionAuthorizer(authorizer func(persistedS
 // parseSelectStatement 解析SELECT语句
 func (se *SelectExecutor) parseSelectStatement(stmt *sqlparser.Select, schemaName string) error {
 	se.resetExecutionState()
+	se.selectStmt = stmt
 	se.schemaName = schemaName
 	se.distinct = strings.EqualFold(strings.TrimSpace(stmt.Distinct), strings.TrimSpace(sqlparser.DistinctStr))
 
@@ -445,6 +449,9 @@ func (se *SelectExecutor) executeQuery(ctx context.Context) error {
 				meta = frmMeta
 			}
 			logger.Debugf(" [SelectExecutor] 使用表管理器元数据: %s.%s, 列数=%d", se.schemaName, se.tableName, len(meta.Columns))
+			if err := se.prepareVectorIndexScan(meta); err != nil {
+				return err
+			}
 			if err := se.scanStorageRows(ctx, meta); err != nil {
 				return err
 			}
@@ -460,6 +467,9 @@ func (se *SelectExecutor) executeQuery(ctx context.Context) error {
 	if se.dataDir != "" {
 		if frmMeta, err := se.loadTableMetaFromFrm(se.dataDir, se.schemaName, se.tableName); err == nil && frmMeta != nil {
 			logger.Debugf(" [SelectExecutor] 从 .frm 使用表定义并扫描数据页，列: %v", frmMeta.Columns)
+			if err := se.prepareVectorIndexScan(frmMeta); err != nil {
+				return err
+			}
 			if err := se.scanStorageRows(ctx, frmMeta); err != nil {
 				return err
 			}
@@ -502,7 +512,7 @@ func (se *SelectExecutor) scanStorageRows(ctx context.Context, tableMeta *metada
 		if used, err := se.scanSecondaryIndexRows(ctx, tableMeta); err != nil || used {
 			return err
 		}
-	} else {
+	} else if se.lastAccessPath != "vector_index_scan" {
 		se.lastAccessPath = "spatial_mbr_candidate_scan"
 	}
 

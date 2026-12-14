@@ -93,6 +93,7 @@ func (e *XMySQLExecutor) executeSelectStatement(ctx *ExecutionContext, stmt *sql
 		dataDir,
 	)
 	selectExecutor.sessionValues = sessionValues
+	selectExecutor.vectorIndexes = e.vectorIndexManager
 	if ctx != nil && ctx.SpatialCandidateKeys != nil {
 		selectExecutor.candidateStorageKeys = cloneStringSet(ctx.SpatialCandidateKeys)
 	}
