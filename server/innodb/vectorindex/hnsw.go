@@ -158,13 +158,6 @@ func (idx *Index) Len() int {
 	return idx.live
 }
 
-func (idx *Index) Locator(nodeID uint64) (Locator, bool) {
-	idx.mu.RLock()
-	defer idx.mu.RUnlock()
-	locator, ok := idx.locators[nodeID]
-	return locator, ok
-}
-
 func (idx *Index) setLocator(nodeID uint64, locator Locator) {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
