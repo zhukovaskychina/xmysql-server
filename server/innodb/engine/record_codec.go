@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zhukovaskychina/xmysql-server/server/innodb/basic"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/metadata"
 )
 
@@ -14,13 +15,15 @@ const (
 	clusteredRecordMagic   = "XIR1"
 	clusteredRecordVersion = byte(1)
 
-	clusteredRecordNull   = byte(0)
-	clusteredRecordInt    = byte(1)
-	clusteredRecordUint   = byte(2)
-	clusteredRecordFloat  = byte(3)
-	clusteredRecordBool   = byte(4)
-	clusteredRecordString = byte(5)
-	clusteredRecordBytes  = byte(6)
+	clusteredRecordNull       = byte(0)
+	clusteredRecordInt        = byte(1)
+	clusteredRecordUint       = byte(2)
+	clusteredRecordFloat      = byte(3)
+	clusteredRecordBool       = byte(4)
+	clusteredRecordString     = byte(5)
+	clusteredRecordBytes      = byte(6)
+	clusteredRecordVector     = byte(7)
+	clusteredRecordOffPageRef = byte(8)
 )
 
 // EncodeClusteredRecord encodes a clustered row using table column order.
@@ -54,7 +57,7 @@ func EncodeClusteredRecord(row *InsertRowData, tableMeta *metadata.TableMeta) ([
 			return nil, fmt.Errorf("encode column %s: %v", col.Name, err)
 		}
 
-		valueType, valueBytes, err := encodeClusteredRecordValue(value, col.Type)
+		valueType, valueBytes, err := encodeClusteredRecordValue(value, col)
 		if err != nil {
 			return nil, fmt.Errorf("encode column %s: %v", col.Name, err)
 		}
@@ -226,12 +229,12 @@ func hasProjectedColumn(projection map[string]struct{}, column string) bool {
 	return ok
 }
 
-func encodeClusteredRecordValue(value interface{}, dataType metadata.DataType) (byte, []byte, error) {
+func encodeClusteredRecordValue(value interface{}, column *metadata.ColumnMeta) (byte, []byte, error) {
 	if value == nil {
 		return clusteredRecordNull, nil, nil
 	}
 
-	switch dataType {
+	switch column.Type {
 	case metadata.TypeTinyInt, metadata.TypeSmallInt, metadata.TypeMediumInt, metadata.TypeInt,
 		metadata.TypeBigInt, metadata.TypeYear:
 		if uintValue, ok := codecAsUint64(value); ok {
@@ -264,6 +267,18 @@ func encodeClusteredRecordValue(value interface{}, dataType metadata.DataType) (
 			return 0, nil, err
 		}
 		return clusteredRecordBytes, bytesValue, nil
+	case metadata.TypeVector:
+		switch v := value.(type) {
+		case basic.OffPageRef:
+			return clusteredRecordOffPageRef, v.Bytes(), nil
+		case []byte:
+			if column.Length > 0 && len(v) != 4*column.Length {
+				return 0, nil, fmt.Errorf("vector dimension mismatch: got %d bytes, want %d", len(v), 4*column.Length)
+			}
+			return clusteredRecordVector, append([]byte(nil), v...), nil
+		default:
+			return 0, nil, fmt.Errorf("unsupported vector value %T", value)
+		}
 	case metadata.TypeGeometry:
 		if bytesValue, ok := value.([]byte); ok {
 			return clusteredRecordBytes, append([]byte(nil), bytesValue...), nil
@@ -320,6 +335,16 @@ func decodeClusteredRecordValue(valueType byte, data []byte) (interface{}, error
 		return string(data), nil
 	case clusteredRecordBytes:
 		return append([]byte(nil), data...), nil
+	case clusteredRecordVector:
+		if len(data) == 0 || len(data)%4 != 0 {
+			return nil, fmt.Errorf("vector value length must be a non-zero multiple of 4, got %d", len(data))
+		}
+		return append([]byte(nil), data...), nil
+	case clusteredRecordOffPageRef:
+		if len(data) != 20 {
+			return nil, fmt.Errorf("off-page ref value length must be 20, got %d", len(data))
+		}
+		return basic.OffPageRefFromBytes(data)
 	default:
 		return nil, fmt.Errorf("unknown value type: %d", valueType)
 	}

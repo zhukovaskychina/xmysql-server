@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+	"github.com/zhukovaskychina/xmysql-server/server/innodb/basic"
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/metadata"
 )
 
@@ -195,6 +197,27 @@ func TestRecordCodecEncodingIsDeterministic(t *testing.T) {
 	if !bytes.Equal(firstEncoded, secondEncoded) {
 		t.Fatalf("encoded bytes differ for same row values inserted in different map order")
 	}
+}
+
+func TestClusteredRecordVectorRoundTrip(t *testing.T) {
+	tableMeta := &metadata.TableMeta{Columns: []*metadata.ColumnMeta{{Name: "v", Type: metadata.TypeVector, Length: 3}}}
+	row := &InsertRowData{ColumnValues: map[string]interface{}{"v": []byte{0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0}}}
+	data, err := EncodeClusteredRecord(row, tableMeta)
+	require.NoError(t, err)
+	decoded, err := DecodeClusteredRecord(data, tableMeta)
+	require.NoError(t, err)
+	require.Equal(t, row.ColumnValues["v"], decoded.ColumnValues["v"])
+}
+
+func TestClusteredRecordOffPageRef(t *testing.T) {
+	tableMeta := &metadata.TableMeta{Columns: []*metadata.ColumnMeta{{Name: "v", Type: metadata.TypeVector, Length: 3}}}
+	ref := basic.OffPageRef{SpaceID: 7, PageNo: 42, Offset: 0, Length: 6144}
+	row := &InsertRowData{ColumnValues: map[string]interface{}{"v": ref}}
+	data, err := EncodeClusteredRecord(row, tableMeta)
+	require.NoError(t, err)
+	decoded, err := DecodeClusteredRecord(data, tableMeta)
+	require.NoError(t, err)
+	require.Equal(t, ref, decoded.ColumnValues["v"])
 }
 
 func recordCodecTestTableMeta() *metadata.TableMeta {
