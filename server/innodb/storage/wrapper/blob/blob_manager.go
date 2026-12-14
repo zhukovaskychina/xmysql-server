@@ -44,14 +44,30 @@ const (
 	BlobPageDataSize = 16318 // 每页可存储的BLOB数据大小
 )
 
+// SegmentPageAllocator allocates and frees pages inside a segment.
+type SegmentPageAllocator interface {
+	AllocatePage(segmentID uint32) (uint32, error)
+	FreePage(segmentID uint32, pageNo uint32) error
+}
+
+// BlobStore reads and writes serialized blob pages.
+type BlobStore interface {
+	ReadPage(spaceID, pageNo uint32) ([]byte, error)
+	WritePage(spaceID, pageNo uint32, data []byte) error
+}
+
 // BlobManager BLOB管理器
 type BlobManager struct {
 	sync.RWMutex
 
-	// 段管理器引用
+	// Narrow dependencies used by the pointer-based API.
+	alloc SegmentPageAllocator
+	store BlobStore
+
+	// 段管理器引用（旧接口兼容）
 	segmentManager basic.SegmentManager
 
-	// 空间管理器引用
+	// 空间管理器引用（旧接口兼容）
 	spaceManager basic.SpaceManager
 
 	// BLOB索引：BlobID -> FirstPageNo
@@ -100,14 +116,160 @@ type BlobChain struct {
 }
 
 // NewBlobManager 创建BLOB管理器
-func NewBlobManager(segMgr basic.SegmentManager, spaceMgr basic.SpaceManager) *BlobManager {
+func NewBlobManager(alloc SegmentPageAllocator, store BlobStore) *BlobManager {
 	return &BlobManager{
-		segmentManager: segMgr,
-		spaceManager:   spaceMgr,
-		blobIndex:      make(map[uint64]uint32),
-		blobMeta:       make(map[uint64]*BlobMetadata),
-		nextBlobID:     1,
-		stats:          &BlobStats{},
+		alloc:      alloc,
+		store:      store,
+		blobIndex:  make(map[uint64]uint32),
+		blobMeta:   make(map[uint64]*BlobMetadata),
+		nextBlobID: 1,
+		stats:      &BlobStats{},
+	}
+}
+
+// WriteBlob stores data in a chain of blob pages and returns its pointer.
+// Unlike AllocateBlob there is no inline-size threshold: callers decide
+// whether the value belongs on the overflow chain.
+func (bm *BlobManager) WriteBlob(spaceID, segmentID uint32, data []byte) (basic.OffPageRef, error) {
+	if bm.alloc == nil || bm.store == nil {
+		return basic.OffPageRef{}, fmt.Errorf("blob manager is not configured")
+	}
+	if len(data) == 0 {
+		return basic.OffPageRef{}, fmt.Errorf("blob data is empty")
+	}
+
+	pageCount := (len(data) + BlobPageDataSize - 1) / BlobPageDataSize
+	pageNos := make([]uint32, 0, pageCount)
+	for i := 0; i < pageCount; i++ {
+		pageNo, err := bm.alloc.AllocatePage(segmentID)
+		if err != nil {
+			bm.freeAllocatedPages(segmentID, pageNos)
+			return basic.OffPageRef{}, fmt.Errorf("allocate blob page %d: %w", i, err)
+		}
+		pageNos = append(pageNos, pageNo)
+	}
+
+	for i, pageNo := range pageNos {
+		next := uint32(0)
+		if i+1 < len(pageNos) {
+			next = pageNos[i+1]
+		}
+		offset := i * BlobPageDataSize
+		end := offset + BlobPageDataSize
+		if end > len(data) {
+			end = len(data)
+		}
+		page := pages.NewBlobPage(spaceID, pageNo, uint64(segmentID))
+		if err := page.SetBlobData(data[offset:end], uint32(len(data)), uint32(offset), next); err != nil {
+			bm.freeAllocatedPages(segmentID, pageNos)
+			return basic.OffPageRef{}, fmt.Errorf("set blob data on page %d: %w", pageNo, err)
+		}
+		if err := bm.store.WritePage(spaceID, pageNo, page.Serialize()); err != nil {
+			bm.freeAllocatedPages(segmentID, pageNos)
+			return basic.OffPageRef{}, fmt.Errorf("write blob page %d: %w", pageNo, err)
+		}
+	}
+
+	bm.Lock()
+	bm.stats.TotalBlobs++
+	bm.stats.TotalPages += uint64(pageCount)
+	bm.stats.TotalSize += uint64(len(data))
+	bm.stats.AllocatedPages += uint64(pageCount)
+	if pageCount == 1 {
+		bm.stats.SinglePageBlobs++
+	} else {
+		bm.stats.MultiPageBlobs++
+	}
+	bm.Unlock()
+
+	return basic.OffPageRef{
+		SpaceID: spaceID,
+		PageNo:  pageNos[0],
+		Offset:  0,
+		Length:  uint64(len(data)),
+	}, nil
+}
+
+// ReadBlobByPointer reads offset/length bytes from the page chain that ref
+// points at. length 0 means "through the end of the blob".
+func (bm *BlobManager) ReadBlobByPointer(ref basic.OffPageRef, offset, length uint32) ([]byte, error) {
+	if bm.store == nil {
+		return nil, fmt.Errorf("blob manager is not configured")
+	}
+	if ref.Length > uint64(^uint32(0)) {
+		return nil, fmt.Errorf("blob length %d exceeds 32-bit range", ref.Length)
+	}
+	total := uint32(ref.Length)
+	if offset > total {
+		return nil, fmt.Errorf("offset %d exceeds blob size %d", offset, total)
+	}
+	end := total
+	if length > 0 && uint64(offset)+uint64(length) < uint64(total) {
+		end = offset + length
+	}
+	if offset == end {
+		return []byte{}, nil
+	}
+
+	collected := make([]byte, 0, end)
+	pageNo := ref.PageNo
+	for pageNo != 0 && uint32(len(collected)) < end {
+		page, err := bm.loadBlobPage(ref.SpaceID, pageNo)
+		if err != nil {
+			return nil, err
+		}
+		collected = append(collected, page.GetBlobData()...)
+		pageNo = page.GetNextPageNo()
+	}
+	if uint32(len(collected)) < end {
+		return nil, fmt.Errorf("blob page chain truncated: read %d bytes, want %d", len(collected), end)
+	}
+	return collected[offset:end], nil
+}
+
+// FreeBlob releases every page in the chain starting at ref.PageNo.
+func (bm *BlobManager) FreeBlob(ref basic.OffPageRef) error {
+	if bm.alloc == nil || bm.store == nil {
+		return fmt.Errorf("blob manager is not configured")
+	}
+
+	var firstErr error
+	pageNo := ref.PageNo
+	seen := make(map[uint32]struct{})
+	for pageNo != 0 {
+		if _, ok := seen[pageNo]; ok {
+			return fmt.Errorf("blob page chain loops at page %d", pageNo)
+		}
+		seen[pageNo] = struct{}{}
+
+		page, err := bm.loadBlobPage(ref.SpaceID, pageNo)
+		if err != nil {
+			return err
+		}
+		next := page.GetNextPageNo()
+		if err := bm.alloc.FreePage(uint32(page.BlobHeader.SegmentID), pageNo); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		pageNo = next
+	}
+	return firstErr
+}
+
+func (bm *BlobManager) loadBlobPage(spaceID, pageNo uint32) (*pages.BlobPage, error) {
+	data, err := bm.store.ReadPage(spaceID, pageNo)
+	if err != nil {
+		return nil, fmt.Errorf("read blob page %d: %w", pageNo, err)
+	}
+	page := pages.NewBlobPage(spaceID, pageNo, 0)
+	if err := page.Deserialize(data); err != nil {
+		return nil, fmt.Errorf("deserialize blob page %d: %w", pageNo, err)
+	}
+	return page, nil
+}
+
+func (bm *BlobManager) freeAllocatedPages(segmentID uint32, pageNos []uint32) {
+	for _, pageNo := range pageNos {
+		_ = bm.alloc.FreePage(segmentID, pageNo)
 	}
 }
 
@@ -115,6 +277,10 @@ func NewBlobManager(segMgr basic.SegmentManager, spaceMgr basic.SpaceManager) *B
 func (bm *BlobManager) AllocateBlob(segmentID uint32, data []byte) (uint64, uint32, error) {
 	bm.Lock()
 	defer bm.Unlock()
+
+	if bm.segmentManager == nil || bm.spaceManager == nil {
+		return 0, 0, fmt.Errorf("legacy blob allocation requires segment and space managers")
+	}
 
 	dataSize := uint32(len(data))
 
