@@ -94,6 +94,9 @@ func (e *XMySQLExecutor) executeSelectStatement(ctx *ExecutionContext, stmt *sql
 	)
 	selectExecutor.sessionValues = sessionValues
 	selectExecutor.vectorIndexes = e.vectorIndexManager
+	if ctx != nil && ctx.Session != nil {
+		selectExecutor.sessionParam = ctx.Session.GetParamByName
+	}
 	if ctx != nil && ctx.SpatialCandidateKeys != nil {
 		selectExecutor.candidateStorageKeys = cloneStringSet(ctx.SpatialCandidateKeys)
 	}
@@ -153,6 +156,14 @@ func (e *XMySQLExecutor) executeSelectStatement(ctx *ExecutionContext, stmt *sql
 	}
 	e.recordInnoDBDMLReadMetric(selectExecutor.rowsExamined)
 	if ctx != nil {
+		if selectExecutor.vectorScanWarning {
+			warnings := append(sessionWarnings(ctx), Warning{
+				Level:   "Warning",
+				Code:    mysqlGenericExecutionErrorCode,
+				Message: "ER_VECTOR_INDEX_SCAN_INSUFFICIENT: vector index scan returned fewer rows than requested",
+			})
+			setSessionWarnings(ctx, warnings)
+		}
 		sessionValues["row_count"] = int64(-1)
 		syncSessionExpressionValues(ctx.Session, sessionValues)
 	}

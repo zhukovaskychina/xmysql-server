@@ -45,6 +45,8 @@ type SelectExecutor struct {
 	physicalPlan            *manager.PlanNode
 	selectStmt              *sqlparser.Select
 	vectorIndexes           *VectorIndexManager
+	vectorScanWarning       bool
+	sessionParam            func(string) interface{}
 	tableName               string
 	schemaName              string
 	whereConditions         []string
@@ -191,6 +193,7 @@ func (se *SelectExecutor) resetExecutionState() {
 	se.isInitialized = false
 	se.lastAccessPath = ""
 	se.expressionError = nil
+	se.vectorScanWarning = false
 	se.rowsExamined = 0
 	se.selectScan = 0
 	se.sortRows = 0
@@ -449,11 +452,14 @@ func (se *SelectExecutor) executeQuery(ctx context.Context) error {
 				meta = frmMeta
 			}
 			logger.Debugf(" [SelectExecutor] 使用表管理器元数据: %s.%s, 列数=%d", se.schemaName, se.tableName, len(meta.Columns))
-			if err := se.prepareVectorIndexScan(meta); err != nil {
+			handled, err := se.tryVectorIndexScan(ctx, meta)
+			if err != nil {
 				return err
 			}
-			if err := se.scanStorageRows(ctx, meta); err != nil {
-				return err
+			if !handled {
+				if err := se.scanStorageRows(ctx, meta); err != nil {
+					return err
+				}
 			}
 			logger.Debugf(" [SelectExecutor] 查询执行完成，返回 %d 行数据", len(se.resultSet))
 			return nil
@@ -467,11 +473,14 @@ func (se *SelectExecutor) executeQuery(ctx context.Context) error {
 	if se.dataDir != "" {
 		if frmMeta, err := se.loadTableMetaFromFrm(se.dataDir, se.schemaName, se.tableName); err == nil && frmMeta != nil {
 			logger.Debugf(" [SelectExecutor] 从 .frm 使用表定义并扫描数据页，列: %v", frmMeta.Columns)
-			if err := se.prepareVectorIndexScan(frmMeta); err != nil {
+			handled, err := se.tryVectorIndexScan(ctx, frmMeta)
+			if err != nil {
 				return err
 			}
-			if err := se.scanStorageRows(ctx, frmMeta); err != nil {
-				return err
+			if !handled {
+				if err := se.scanStorageRows(ctx, frmMeta); err != nil {
+					return err
+				}
 			}
 			logger.Debugf(" [SelectExecutor] 查询执行完成，返回 %d 行数据", len(se.resultSet))
 			return nil

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -129,52 +130,131 @@ func intLimitValue(expr sqlparser.Expr) (int, bool) {
 	return parsed, true
 }
 
-// prepareVectorIndexScan turns a recognized distance ordering into ANN
-// candidate keys, which scanStorageRows then materializes through the
-// clustered index so transaction visibility and WHERE semantics still apply.
-func (se *SelectExecutor) prepareVectorIndexScan(tableMeta *metadata.TableMeta) error {
+// tryVectorIndexScan turns a recognized distance ordering into ANN candidate
+// keys, which scanStorageRows then materializes through the clustered index so
+// transaction visibility and WHERE semantics still apply. With a filter, the
+// candidate budget grows until limit+offset rows survive or it is exhausted.
+func (se *SelectExecutor) tryVectorIndexScan(ctx context.Context, tableMeta *metadata.TableMeta) (bool, error) {
 	if se == nil || se.selectStmt == nil || se.vectorIndexes == nil || tableMeta == nil {
-		return nil
-	}
-	// Filtered ANN needs iterative expansion (Task 23); keep exact access until then.
-	if se.whereExpression != nil {
-		return nil
+		return false, nil
 	}
 	spec, matched, err := parseVectorOrderSpecFromSelect(se.selectStmt)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !matched {
-		return nil
+		return false, nil
 	}
 	columnMeta := findColumnMeta(tableMeta, spec.Column)
 	if columnMeta == nil || columnMeta.Type != metadata.TypeVector {
-		return nil
+		return false, nil
 	}
 	dim := columnMeta.Length
 	if dim <= 0 {
 		dim = vector.DefaultDimensions
 	}
 	if len(spec.Vector) != 4*dim {
-		return fmt.Errorf("vector query dimension %d does not match column dimension %d", len(spec.Vector)/4, dim)
+		return false, fmt.Errorf("vector query dimension %d does not match column dimension %d", len(spec.Vector)/4, dim)
 	}
 	index, metric, state, ok := se.vectorIndexes.Lookup(se.schemaName, se.tableName, spec.Column)
 	if !ok || state != VectorIndexReady || metric != spec.Metric {
-		return nil
+		return false, nil
 	}
-	hits := index.Search(spec.Vector, spec.Limit+spec.Offset, se.vectorEfSearch())
-	if len(hits) == 0 {
-		return nil
+
+	target := spec.Limit + spec.Offset
+	maxTuples := se.vectorMaxScanTuples()
+	relaxed := !strings.EqualFold(se.vectorSetting("vector_iterative_scan"), "off")
+	candidateCount := target
+	if candidateCount < 1 {
+		candidateCount = 1
 	}
-	keys := make(map[string]struct{}, len(hits))
-	for _, hit := range hits {
-		if locator, ok := index.Locator(hit.ID); ok {
-			keys[string(locator.Key)] = struct{}{}
+	if candidateCount > maxTuples {
+		candidateCount = maxTuples
+	}
+	if candidateCount < 1 {
+		return false, nil
+	}
+	for {
+		ef := se.vectorEfSearch()
+		if ef < candidateCount {
+			ef = candidateCount
+		}
+		hits := index.Search(spec.Vector, candidateCount, ef)
+		if len(hits) == 0 {
+			return false, nil
+		}
+		keys := make(map[string]struct{}, len(hits))
+		for _, hit := range hits {
+			if locator, ok := index.Locator(hit.ID); ok {
+				keys[string(locator.Key)] = struct{}{}
+			}
+		}
+		se.candidateStorageKeys = keys
+		se.lastAccessPath = "vector_index_scan"
+		if err := se.scanStorageRows(ctx, tableMeta); err != nil {
+			return true, err
+		}
+		if len(se.resultSet) >= target {
+			return true, nil
+		}
+		if !relaxed || candidateCount >= maxTuples || candidateCount >= index.Len() {
+			break
+		}
+		next := candidateCount * 2
+		if next > maxTuples {
+			next = maxTuples
+		}
+		if next <= candidateCount {
+			break
+		}
+		candidateCount = next
+	}
+	if index.Len() >= target {
+		se.vectorScanWarning = true
+	}
+	return true, nil
+}
+
+func (se *SelectExecutor) vectorSetting(name string) string {
+	if se == nil {
+		return ""
+	}
+	if se.sessionParam != nil {
+		if value := se.sessionParam(name); value != nil {
+			return strings.TrimSpace(fmt.Sprint(value))
 		}
 	}
-	se.candidateStorageKeys = keys
-	se.lastAccessPath = "vector_index_scan"
-	return nil
+	if se.storageManager == nil {
+		return ""
+	}
+	sysVars := se.storageManager.GetSystemVariablesManager()
+	if sysVars == nil {
+		return ""
+	}
+	value, err := sysVars.GetVariable("", name, manager.SessionScope)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(value))
+}
+
+func (se *SelectExecutor) vectorMaxScanTuples() int {
+	const defaultMaxScanTuples = 20000
+	setting := se.vectorSetting("vector_max_scan_tuples")
+	if setting == "" {
+		return defaultMaxScanTuples
+	}
+	parsed := 0
+	for _, char := range setting {
+		if char < '0' || char > '9' {
+			return defaultMaxScanTuples
+		}
+		parsed = parsed*10 + int(char-'0')
+	}
+	if parsed <= 0 {
+		return 1
+	}
+	return parsed
 }
 
 func (se *SelectExecutor) vectorEfSearch() int {
