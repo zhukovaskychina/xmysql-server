@@ -2167,6 +2167,8 @@ func (ct *ColumnType) SQLType() querypb.Type {
 		return sqltypes.Set
 	case keywordStrings[JSON]:
 		return sqltypes.TypeJSON
+	case keywordStrings[VECTOR]:
+		return sqltypes.Blob
 	case keywordStrings[GEOMETRY]:
 		return sqltypes.Geometry
 	case keywordStrings[POINT]:

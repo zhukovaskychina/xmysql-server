@@ -127,6 +127,12 @@ var informationSchemaDedicatedTableColumns = map[string][]string{
 	"role_routine_grants": {
 		"GRANTOR", "GRANTOR_HOST", "GRANTEE", "GRANTEE_HOST", "SPECIFIC_CATALOG", "SPECIFIC_SCHEMA", "SPECIFIC_NAME", "ROUTINE_CATALOG", "ROUTINE_SCHEMA", "ROUTINE_NAME", "PRIVILEGE_TYPE", "IS_GRANTABLE",
 	},
+	"xmysql_vector_indexes": {
+		"SCHEMA_NAME", "TABLE_NAME", "INDEX_NAME", "COLUMN_NAME", "DIM", "METRIC", "M", "EF_CONSTRUCTION", "STATE", "UUID", "BUILD_LSN", "ERROR_MESSAGE",
+	},
+	"xmysql_vector_index_progress": {
+		"SCHEMA_NAME", "TABLE_NAME", "INDEX_NAME", "STATE", "PHASE", "PROCESSED", "TOTAL",
+	},
 	// The following tables have dedicated row producers in executor.go and
 	// the InnoDB compatibility files. Keep their catalog shapes here as well
 	// so INFORMATION_SCHEMA.COLUMNS exposes the same contract instead of the

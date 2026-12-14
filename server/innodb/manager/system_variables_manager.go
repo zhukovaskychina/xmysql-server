@@ -75,6 +75,10 @@ func (mgr *SystemVariablesManager) initializeDefaultVariables() {
 		{Name: "net_write_timeout", DefaultValue: int64(60), Scope: BothScope, ReadOnly: false, Description: "Net write timeout"},
 		{Name: "wait_timeout", DefaultValue: int64(28800), Scope: BothScope, ReadOnly: false, Description: "Wait timeout"},
 		{Name: "innodb_lock_wait_timeout", DefaultValue: int64(50), Scope: BothScope, ReadOnly: false, Description: "InnoDB row lock wait timeout in seconds"},
+		{Name: "vector_index_build_mem", DefaultValue: int64(4 * 1024 * 1024 * 1024), Scope: GlobalScope, ReadOnly: false, Description: "Memory budget for building a vector index in bytes"},
+		{Name: "vector_ef_search", DefaultValue: int64(40), Scope: BothScope, ReadOnly: false, Description: "HNSW efSearch breadth for vector index scans"},
+		{Name: "vector_iterative_scan", DefaultValue: "relaxed_order", Scope: BothScope, ReadOnly: false, Description: "Filtered vector scan mode: off or relaxed_order"},
+		{Name: "vector_max_scan_tuples", DefaultValue: int64(20000), Scope: BothScope, ReadOnly: false, Description: "Maximum HNSW candidates inspected by one vector index scan"},
 		{Name: "max_allowed_packet", DefaultValue: int64(67108864), Scope: BothScope, ReadOnly: false, Description: "Max allowed packet"},
 		{Name: "net_buffer_length", DefaultValue: int64(16384), Scope: BothScope, ReadOnly: false, Description: "Net buffer length"},
 

@@ -375,6 +375,7 @@ var keywords = map[string]int{
 	"variables":           VARIABLES,
 	"varbinary":           VARBINARY,
 	"varchar":             VARCHAR,
+	"vector":              VECTOR,
 	"varcharacter":        UNUSED,
 	"varying":             UNUSED,
 	"virtual":             UNUSED,

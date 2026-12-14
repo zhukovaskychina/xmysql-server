@@ -1818,6 +1818,11 @@ func mustExecSessionSQL(t *testing.T, executor *XMySQLEngine, session server.MyS
 	require.NoError(t, got.Err)
 }
 
+func execSessionSQLErr(executor *XMySQLEngine, session server.MySQLServerSession, databaseName, sql string) error {
+	got := <-executor.ExecuteQuery(session, sql, databaseName)
+	return got.Err
+}
+
 func mustQuerySQL(t *testing.T, executor *XMySQLEngine, databaseName, sql string) [][]interface{} {
 	t.Helper()
 	return mustQuerySessionSQL(t, executor, nil, databaseName, sql)

@@ -179,6 +179,8 @@ func EncodeRowPacket(row []interface{}) []byte {
 	for _, value := range row {
 		if value == nil {
 			payload = append(payload, 0xFB) // NULL
+		} else if raw, ok := value.([]byte); ok {
+			payload = appendLengthEncodedBytes(payload, raw)
 		} else {
 			str := fmt.Sprintf("%v", value)
 			payload = appendLengthEncodedString(payload, str)
@@ -195,6 +197,8 @@ func EncodeRowPacketWithSeq(row []interface{}, sequenceId byte) []byte {
 	for _, value := range row {
 		if value == nil {
 			payload = append(payload, 0xFB) // NULL
+		} else if raw, ok := value.([]byte); ok {
+			payload = appendLengthEncodedBytes(payload, raw)
 		} else {
 			str := fmt.Sprintf("%v", value)
 			payload = appendLengthEncodedString(payload, str)
@@ -263,6 +267,10 @@ func appendLengthEncodedInt(data []byte, value uint64) []byte {
 
 // appendLengthEncodedString 追加长度编码字符串
 func appendLengthEncodedString(data []byte, str string) []byte {
-	data = appendLengthEncodedInt(data, uint64(len(str)))
-	return append(data, []byte(str)...)
+	return appendLengthEncodedBytes(data, []byte(str))
+}
+
+func appendLengthEncodedBytes(data []byte, raw []byte) []byte {
+	data = appendLengthEncodedInt(data, uint64(len(raw)))
+	return append(data, raw...)
 }

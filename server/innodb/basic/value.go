@@ -516,6 +516,15 @@ func NewBool(val interface{}) Value {
 	return NewInt64Value(0)
 }
 
+// NewVector creates a vector value backed by its raw float32 bytes.
+func NewVector(val []byte) Value {
+	return &basicValue{
+		data:      val,
+		typ:       StrVal,
+		valueType: ValueTypeVector,
+	}
+}
+
 // NewBytes creates a byte array value
 func NewBytes(val interface{}) Value {
 	if b, ok := val.([]byte); ok {

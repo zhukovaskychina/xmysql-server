@@ -122,6 +122,12 @@ func ParseForExecution(sql string) (*ParsedStatement, error) {
 		}
 		return &ParsedStatement{AST: tablespace, RawSQL: sql, Family: StatementFamilyDDL, Complete: true}, nil
 	}
+	if vectorIndex, matched, vectorErr := tryParseVectorIndexForExecution(trimmed); matched {
+		if vectorErr != nil {
+			return nil, vectorErr
+		}
+		return &ParsedStatement{AST: vectorIndex, RawSQL: sql, Family: StatementFamilyDDL, Complete: true}, nil
+	}
 	if indexDDL, matched, indexErr := tryParseIndexDDLForExecution(trimmed); matched {
 		if indexErr != nil {
 			return nil, indexErr

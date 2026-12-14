@@ -60,6 +60,7 @@ const (
 	TypeSet        DataType = "SET"
 	TypeJSON       DataType = "JSON"
 	TypeGeometry   DataType = "GEOMETRY"
+	TypeVector     DataType = "VECTOR"
 	TypeBool       DataType = "BOOL"
 	TypeBoolean    DataType = "BOOLEAN"
 )
@@ -75,6 +76,10 @@ func (c *Column) Validate() error {
 	case TypeChar, TypeVarchar, TypeBinary, TypeVarBinary:
 		if c.CharMaxLength <= 0 {
 			return fmt.Errorf("column %s: length must be positive for type %s", c.Name, c.DataType)
+		}
+	case TypeVector:
+		if c.CharMaxLength < 1 || c.CharMaxLength > 16383 {
+			return fmt.Errorf("column %s: vector dimension must be in [1, 16383]", c.Name)
 		}
 	case TypeTinyInt, TypeSmallInt, TypeMediumInt, TypeInt, TypeBigInt, TypeBit,
 		TypeFloat, TypeDouble, TypeDecimal, TypeDate, TypeTime,
@@ -97,7 +102,7 @@ func (c *Column) SQL() string {
 
 	// Add length for types that support it
 	switch c.DataType {
-	case TypeChar, TypeVarchar, TypeBinary, TypeVarBinary:
+	case TypeChar, TypeVarchar, TypeBinary, TypeVarBinary, TypeVector:
 		builder.WriteString(fmt.Sprintf("(%d)", c.CharMaxLength))
 	case TypeEnum, TypeSet:
 		values := make([]string, 0, len(c.EnumValues))
@@ -174,7 +179,7 @@ func (c *Column) IsString() bool {
 func (c *Column) IsBinary() bool {
 	switch c.DataType {
 	case TypeBinary, TypeVarBinary, TypeTinyBlob, TypeBlob,
-		TypeMediumBlob, TypeLongBlob:
+		TypeMediumBlob, TypeLongBlob, TypeVector:
 		return true
 	default:
 		return false

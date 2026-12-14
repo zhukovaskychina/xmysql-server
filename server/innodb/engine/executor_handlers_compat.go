@@ -70,12 +70,25 @@ func (e *XMySQLExecutor) executeDirectSystemVariableSelect(query string, session
 	columns := make([]string, 0, len(tokens))
 	columnTypes := make([]string, 0, len(tokens))
 	meta := &metadata.TableMeta{Name: "system_variables", Columns: make([]*metadata.ColumnMeta, 0, len(tokens))}
+	var sysVars *manager.SystemVariablesManager
+	if e != nil && e.storageManager != nil {
+		sysVars = e.storageManager.GetSystemVariablesManager()
+	}
 	for _, token := range tokens {
 		scope, name := token.scope, token.name
 		value, exists := values[name]
-		if scope == "global" && !exists && e != nil && e.storageManager != nil && e.storageManager.GetSystemVariablesManager() != nil {
-			if globalValue, err := e.storageManager.GetSystemVariablesManager().GetVariable("", name, manager.GlobalScope); err == nil {
-				value, exists = globalValue, true
+		if !exists && session != nil {
+			if sessionValue := session.GetParamByName(name); sessionValue != nil {
+				value, exists = normalizeSystemVariableValue(sysVars, name, sessionValue), true
+			}
+		}
+		if !exists && sysVars != nil {
+			varScope := manager.SessionScope
+			if scope == "global" {
+				varScope = manager.GlobalScope
+			}
+			if systemValue, err := sysVars.GetVariable("", name, varScope); err == nil {
+				value, exists = systemValue, true
 			}
 		}
 		if !exists {
@@ -120,6 +133,24 @@ func (e *XMySQLExecutor) executeDirectSystemVariableSelect(query string, session
 		}
 	}
 	return &SelectResult{Records: []Record{NewExecutorRecord(recordValues, meta)}, RowCount: 1, Columns: columns, ColumnTypes: columnTypes, ResultType: common.RESULT_TYPE_QUERY}, true, nil
+}
+
+func normalizeSystemVariableValue(sysVars *manager.SystemVariablesManager, name string, value interface{}) interface{} {
+	text, isString := value.(string)
+	if !isString || sysVars == nil {
+		return value
+	}
+	definition, err := sysVars.GetVariableDefinition(name)
+	if err != nil || definition == nil {
+		return value
+	}
+	switch definition.DefaultValue.(type) {
+	case int64, int, int32:
+		if parsed, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64); err == nil {
+			return parsed
+		}
+	}
+	return value
 }
 
 func directSystemVariableToken(raw string) (struct{ raw, scope, name string }, bool) {

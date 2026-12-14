@@ -481,6 +481,15 @@ func (e *XMySQLExecutor) executeInformationSchemaMetadataSelect(query string, se
 			return nil, true, err
 		}
 		return e.executeMySQLSystemTableSelect(query, session, "engine_cost"), true, nil
+	case strings.Contains(lower, "information_schema.xmysql_vector_index_progress"):
+		return e.executeInformationSchemaVectorIndexProgressSelect(query), true, nil
+	case strings.Contains(lower, "information_schema.xmysql_vector_indexes"):
+		return e.executeInformationSchemaVectorIndexesSelect(query), true, nil
+	case strings.Contains(lower, "mysql.xmysql_vector_indexes"):
+		if err := e.checkMySQLMetadataTableSelectPrivilege(session, "xmysql_vector_indexes"); err != nil {
+			return nil, true, err
+		}
+		return e.executeMySQLVectorIndexesSelect(query), true, nil
 	case strings.Contains(lower, "mysql.user"):
 		if err := e.checkMySQLMetadataTableSelectPrivilege(session, "user"); err != nil {
 			return nil, true, err
@@ -569,7 +578,7 @@ func informationSchemaInnoDBProcessTableNames() []string {
 }
 
 func mysqlMetadataTableNames() []string {
-	return []string{"user", "procs_priv", "proxies_priv", "db", "tables_priv", "columns_priv", "global_grants", "role_edges", "default_roles", "component", "password_history", "server_cost", "engine_cost"}
+	return []string{"user", "procs_priv", "proxies_priv", "db", "tables_priv", "columns_priv", "global_grants", "role_edges", "default_roles", "component", "password_history", "server_cost", "engine_cost", "xmysql_vector_indexes"}
 }
 
 // checkInformationSchemaProcessPrivileges applies the PROCESS boundary to
@@ -1112,6 +1121,8 @@ func informationSchemaMetadataTableNames() []string {
 		"enabled_roles",
 		"applicable_roles",
 		"administrable_role_authorizations",
+		"xmysql_vector_indexes",
+		"xmysql_vector_index_progress",
 		"role_table_grants",
 		"role_column_grants",
 		"role_routine_grants",
@@ -2020,7 +2031,7 @@ func formatInformationSchemaColumnType(typeName string, length int) string {
 	}
 	if length > 0 {
 		switch upper {
-		case "BIT", "CHAR", "VARCHAR", "BINARY", "VARBINARY":
+		case "BIT", "CHAR", "VARCHAR", "BINARY", "VARBINARY", "VECTOR":
 			return fmt.Sprintf("%s(%d)", upper, length)
 		}
 	}

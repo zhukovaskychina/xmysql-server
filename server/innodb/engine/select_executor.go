@@ -43,6 +43,10 @@ type SelectExecutor struct {
 	// 查询相关
 	logicalPlan             plan.LogicalPlan
 	physicalPlan            *manager.PlanNode
+	selectStmt              *sqlparser.Select
+	vectorIndexes           *VectorIndexManager
+	vectorScanWarning       bool
+	sessionParam            func(string) interface{}
 	tableName               string
 	schemaName              string
 	whereConditions         []string
@@ -55,6 +59,7 @@ type SelectExecutor struct {
 	groupByColumns          []string
 	havingCondition         string
 	orderByColumns          []string
+	orderByExprs            []sqlparser.Expr
 	joinOrderTypes          map[string]metadata.DataType
 	limit                   int
 	offset                  int
@@ -166,6 +171,7 @@ func (se *SelectExecutor) ExecuteSelect(ctx context.Context, stmt *sqlparser.Sel
 func (se *SelectExecutor) resetExecutionState() {
 	se.schemaName = ""
 	se.tableName = ""
+	se.selectStmt = nil
 
 	se.whereConditions = nil
 	se.whereExpression = nil
@@ -177,6 +183,7 @@ func (se *SelectExecutor) resetExecutionState() {
 	se.groupByColumns = nil
 	se.havingCondition = ""
 	se.orderByColumns = nil
+	se.orderByExprs = nil
 	se.joinOrderTypes = nil
 	se.limit = -1
 	se.offset = 0
@@ -186,6 +193,7 @@ func (se *SelectExecutor) resetExecutionState() {
 	se.isInitialized = false
 	se.lastAccessPath = ""
 	se.expressionError = nil
+	se.vectorScanWarning = false
 	se.rowsExamined = 0
 	se.selectScan = 0
 	se.sortRows = 0
@@ -198,6 +206,7 @@ func (se *SelectExecutor) setStoredFunctionAuthorizer(authorizer func(persistedS
 // parseSelectStatement 解析SELECT语句
 func (se *SelectExecutor) parseSelectStatement(stmt *sqlparser.Select, schemaName string) error {
 	se.resetExecutionState()
+	se.selectStmt = stmt
 	se.schemaName = schemaName
 	se.distinct = strings.EqualFold(strings.TrimSpace(stmt.Distinct), strings.TrimSpace(sqlparser.DistinctStr))
 
@@ -304,6 +313,7 @@ func (se *SelectExecutor) parseOrderBy(orderBy sqlparser.OrderBy) error {
 			column += " ASC"
 		}
 		se.orderByColumns = append(se.orderByColumns, column)
+		se.orderByExprs = append(se.orderByExprs, order.Expr)
 	}
 	return nil
 }
@@ -442,8 +452,14 @@ func (se *SelectExecutor) executeQuery(ctx context.Context) error {
 				meta = frmMeta
 			}
 			logger.Debugf(" [SelectExecutor] 使用表管理器元数据: %s.%s, 列数=%d", se.schemaName, se.tableName, len(meta.Columns))
-			if err := se.scanStorageRows(ctx, meta); err != nil {
+			handled, err := se.tryVectorIndexScan(ctx, meta)
+			if err != nil {
 				return err
+			}
+			if !handled {
+				if err := se.scanStorageRows(ctx, meta); err != nil {
+					return err
+				}
 			}
 			logger.Debugf(" [SelectExecutor] 查询执行完成，返回 %d 行数据", len(se.resultSet))
 			return nil
@@ -457,8 +473,14 @@ func (se *SelectExecutor) executeQuery(ctx context.Context) error {
 	if se.dataDir != "" {
 		if frmMeta, err := se.loadTableMetaFromFrm(se.dataDir, se.schemaName, se.tableName); err == nil && frmMeta != nil {
 			logger.Debugf(" [SelectExecutor] 从 .frm 使用表定义并扫描数据页，列: %v", frmMeta.Columns)
-			if err := se.scanStorageRows(ctx, frmMeta); err != nil {
+			handled, err := se.tryVectorIndexScan(ctx, frmMeta)
+			if err != nil {
 				return err
+			}
+			if !handled {
+				if err := se.scanStorageRows(ctx, frmMeta); err != nil {
+					return err
+				}
 			}
 			logger.Debugf(" [SelectExecutor] 查询执行完成，返回 %d 行数据", len(se.resultSet))
 			return nil
@@ -499,7 +521,7 @@ func (se *SelectExecutor) scanStorageRows(ctx context.Context, tableMeta *metada
 		if used, err := se.scanSecondaryIndexRows(ctx, tableMeta); err != nil || used {
 			return err
 		}
-	} else {
+	} else if se.lastAccessPath != "vector_index_scan" {
 		se.lastAccessPath = "spatial_mbr_candidate_scan"
 	}
 
@@ -539,6 +561,7 @@ func (se *SelectExecutor) scanStorageRows(ctx context.Context, tableMeta *metada
 	}
 
 	scanner := NewClusteredIndexScanner(btreeManager, tableMeta)
+	scanner.SetVectorLoader(newOffPageVectorLoader(se.storageManager))
 	scanConditions := se.whereConditions
 	deferApplyWhere := se.whereRequiresRowExpressionEvaluation() || hasPendingClientChanges
 	if hasPendingClientChanges {
@@ -3171,8 +3194,11 @@ func (se *SelectExecutor) loadTableMetaFromFrm(dataDir, schemaName, tableName st
 		if typeStr == "" {
 			typeStr = "VARCHAR"
 		}
-		if strings.EqualFold(strings.TrimSpace(typeStr), string(metadata.TypeGeometry)) {
+		switch {
+		case strings.EqualFold(strings.TrimSpace(typeStr), string(metadata.TypeGeometry)):
 			typeStr = string(metadata.TypeGeometry)
+		case strings.EqualFold(strings.TrimSpace(typeStr), string(metadata.TypeVector)):
+			typeStr = string(metadata.TypeVector)
 		}
 		length := 0
 		if n, ok := col["length"].(float64); ok {
@@ -3697,8 +3723,10 @@ func (se *SelectExecutor) buildSelectResult() *SelectResult {
 		return se.buildAggregateSelectResult()
 	}
 
-	// 应用投影
-	projectedRecords := se.applyProjection(se.resultSet)
+	// ORDER BY may reference base columns that projection omits, so sort the
+	// source rows first and preserve that order through projection.
+	orderedRecords := se.applyOrderBy(se.resultSet)
+	projectedRecords := se.applyProjection(orderedRecords)
 
 	if se.isCountStarQuery() {
 		columns := se.getColumnNames()
@@ -3721,11 +3749,8 @@ func (se *SelectExecutor) buildSelectResult() *SelectResult {
 		}
 	}
 
-	// 应用排序
-	sortedRecords := se.applyOrderBy(projectedRecords)
-
 	// 应用DISTINCT
-	distinctRecords := se.applyDistinct(sortedRecords)
+	distinctRecords := se.applyDistinct(projectedRecords)
 
 	// 应用LIMIT和OFFSET
 	limitedRecords := se.applyLimitOffset(distinctRecords)
@@ -4149,10 +4174,14 @@ func (se *SelectExecutor) applyOrderBy(records []Record) []Record {
 
 	sortedRecords := append([]Record(nil), records...)
 	sort.SliceStable(sortedRecords, func(i, j int) bool {
-		for _, orderSpec := range se.orderByColumns {
-			columnName, desc := parseOrderBySpec(orderSpec)
-			left, leftOK := se.recordValueByColumnName(sortedRecords[i], columnName)
-			right, rightOK := se.recordValueByColumnName(sortedRecords[j], columnName)
+		for position, orderSpec := range se.orderByColumns {
+			_, desc := parseOrderBySpec(orderSpec)
+			var expr sqlparser.Expr
+			if position < len(se.orderByExprs) {
+				expr = se.orderByExprs[position]
+			}
+			left, leftOK := se.orderByValue(sortedRecords[i], orderSpec, expr)
+			right, rightOK := se.orderByValue(sortedRecords[j], orderSpec, expr)
 			if !leftOK || !rightOK {
 				continue
 			}
@@ -4214,6 +4243,45 @@ func parseOrderBySpec(orderSpec string) (string, bool) {
 	default:
 		return trimmed, false
 	}
+}
+
+func (se *SelectExecutor) orderByValue(record Record, orderSpec string, expr sqlparser.Expr) (interface{}, bool) {
+	columnName, _ := parseOrderBySpec(orderSpec)
+	if expr == nil {
+		return se.recordValueByColumnName(record, columnName)
+	}
+	if column, ok := expr.(*sqlparser.ColName); ok && column.Qualifier.IsEmpty() {
+		if value, found := se.recordValueByColumnName(record, columnName); found {
+			return value, true
+		}
+		if aliasExpr := se.projectionAliasExpression(column.Name.String()); aliasExpr != nil {
+			if values, err := se.recordValuesForWhere(record); err == nil {
+				if value, err := se.evaluateProjectionExpression(sqlparser.String(aliasExpr), values); err == nil {
+					return value, true
+				}
+			}
+		}
+		return nil, false
+	}
+	if values, err := se.recordValuesForWhere(record); err == nil {
+		if value, err := se.evaluateProjectionExpression(sqlparser.String(expr), values); err == nil {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
+func (se *SelectExecutor) projectionAliasExpression(name string) sqlparser.Expr {
+	cleanName := strings.ToLower(strings.Trim(strings.TrimSpace(name), "` "))
+	for index, alias := range se.selectAliases {
+		if strings.ToLower(strings.Trim(strings.TrimSpace(alias), "` ")) != cleanName {
+			continue
+		}
+		if index < len(se.selectExprASTs) {
+			return se.selectExprASTs[index]
+		}
+	}
+	return nil
 }
 
 func (se *SelectExecutor) recordValueByColumnName(record Record, columnName string) (interface{}, bool) {

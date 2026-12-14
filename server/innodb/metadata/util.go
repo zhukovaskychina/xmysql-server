@@ -169,6 +169,10 @@ func (c *ColumnMeta) Validate() error {
 		if c.Length <= 0 {
 			return fmt.Errorf("column %s: length must be positive for type %v", c.Name, c.Type)
 		}
+	case TypeVector:
+		if c.Length < 1 || c.Length > 16383 {
+			return fmt.Errorf("column %s: vector dimension must be in [1, 16383]", c.Name)
+		}
 	case TypeTinyInt, TypeSmallInt, TypeMediumInt, TypeInt, TypeBigInt, TypeBit,
 		TypeFloat, TypeDouble, TypeDecimal, TypeDate, TypeTime,
 		TypeDateTime, TypeTimestamp, TypeYear, TypeJSON, TypeGeometry:
@@ -257,6 +261,8 @@ func (c *ColumnMeta) SQLType() string {
 		return "JSON"
 	case TypeGeometry:
 		return "GEOMETRY"
+	case TypeVector:
+		return fmt.Sprintf("VECTOR(%d)", c.Length)
 	default:
 		return "UNKNOWN"
 	}

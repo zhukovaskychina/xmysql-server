@@ -46,6 +46,7 @@ const (
 	TypeVarString  byte = COLUMN_TYPE_VAR_STRING
 	TypeString     byte = COLUMN_TYPE_STRING /* TypeString is char type */
 	TypeGeometry   byte = COLUMN_TYPE_GEOMETRY
+	TypeVector     byte = COLUMN_TYPE_VECTOR
 )
 
 // Flag information.

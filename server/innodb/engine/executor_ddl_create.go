@@ -1229,6 +1229,11 @@ func (e *XMySQLExecutor) createTableImpl(dbName, tableName string, stmt *sqlpars
 // dropTableImpl 实际的表删除实现
 func (e *XMySQLExecutor) dropTableImpl(dbName, tableName string) error {
 	logger.Debugf("🗑️ Dropping table %s.%s", dbName, tableName)
+	if e.vectorIndexManager != nil {
+		if err := e.vectorIndexManager.DropTable(dbName, tableName); err != nil {
+			return fmt.Errorf("drop vector indexes failed: %v", err)
+		}
+	}
 	if err := clearAutoIncrementTable(e.getDataDir(), dbName, tableName); err != nil {
 		return fmt.Errorf("clear auto increment state failed: %v", err)
 	}

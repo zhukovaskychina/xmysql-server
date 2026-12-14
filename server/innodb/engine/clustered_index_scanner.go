@@ -18,6 +18,15 @@ type ClusteredIndexScanner struct {
 	btree        basic.BPlusTreeManager
 	tableMeta    *metadata.TableMeta
 	rowsExamined int64
+	vectorLoader vectorLoader
+}
+
+// SetVectorLoader resolves basic.OffPageRef values while decoding, so callers
+// see the same []byte vectors for inline and overflowed columns.
+func (s *ClusteredIndexScanner) SetVectorLoader(loader vectorLoader) {
+	if s != nil {
+		s.vectorLoader = loader
+	}
 }
 
 type clusteredScannedRow struct {
@@ -93,6 +102,7 @@ func (s *ClusteredIndexScanner) scanWithProjection(ctx context.Context, whereCon
 		return nil, err
 	}
 
+	resolveVectors := s.vectorLoader != nil && tableHasVectorColumns(s.tableMeta)
 	rows := make([]clusteredScannedRow, 0, len(storedRows))
 	for _, storedRow := range storedRows {
 		if err := ctx.Err(); err != nil {
@@ -114,6 +124,11 @@ func (s *ClusteredIndexScanner) scanWithProjection(ctx context.Context, whereCon
 		}
 		if err != nil {
 			return nil, fmt.Errorf("decode clustered record: %v", err)
+		}
+		if resolveVectors {
+			if err := resolveOffPageVectorValues(rowData, s.vectorLoader); err != nil {
+				return nil, err
+			}
 		}
 		matches, err := rowMatchesWhereConditions(rowData.ColumnValues, whereConditions)
 		if err != nil {

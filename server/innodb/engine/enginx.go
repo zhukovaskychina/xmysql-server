@@ -192,6 +192,9 @@ func (e *XMySQLEngine) Close() error {
 	}
 	if e.QueryExecutor != nil {
 		e.QueryExecutor.StopEventScheduler()
+		if e.QueryExecutor.vectorIndexManager != nil {
+			joinCloseErr("vector index manager", e.QueryExecutor.vectorIndexManager.Close())
+		}
 	}
 
 	if e.checkpointManager != nil {
@@ -516,6 +519,7 @@ func (e *XMySQLEngine) initQueryExecutor() {
 			e.storageMgr,
 			tableStorageManager, // 创建新的表存储映射管理器
 		)
+		e.QueryExecutor.SetVectorIndexManager(NewVectorIndexManager(e.QueryExecutor.getDataDir()))
 		e.QueryExecutor.applyConfiguredPerformanceSchemaVariables()
 		e.QueryExecutor.SetTransactionManager(e.txManager)
 		e.QueryExecutor.applyPersistedSystemVariables()

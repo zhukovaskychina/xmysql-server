@@ -278,6 +278,8 @@ func (e *MySQLResultSetEncoder) WriteRowDataPacket(values []interface{}) []byte 
 	for _, value := range values {
 		if value == nil {
 			data = append(data, 0xFB)
+		} else if raw, ok := value.([]byte); ok {
+			data = append(data, WriteLenEncBytes(raw)...)
 		} else {
 			strValue := fmt.Sprintf("%v", value)
 			data = append(data, WriteLenEncString(strValue)...)
@@ -316,7 +318,11 @@ func WriteLenEncInt(n uint64) []byte {
 
 // WriteLenEncString 写入 Length-Encoded String
 func WriteLenEncString(s string) []byte {
-	b := []byte(s)
+	return WriteLenEncBytes([]byte(s))
+}
+
+// WriteLenEncBytes writes length-encoded raw bytes without string conversion.
+func WriteLenEncBytes(b []byte) []byte {
 	lenEnc := WriteLenEncInt(uint64(len(b)))
 	return append(lenEnc, b...)
 }
@@ -411,6 +417,11 @@ func encodeBinaryValue(value interface{}, fieldType byte, unsigned bool) []byte 
 		return encodeBinaryDateTime(value)
 	case common.COLUMN_TYPE_TIME:
 		return encodeBinaryTime(value)
+	case common.COLUMN_TYPE_VECTOR:
+		if raw, ok := value.([]byte); ok {
+			return WriteLenEncBytes(raw)
+		}
+		return WriteLenEncString(binaryStringValue(value))
 	default:
 		return WriteLenEncString(binaryStringValue(value))
 	}

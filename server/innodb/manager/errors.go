@@ -6,6 +6,7 @@ import "errors"
 var (
 	ErrPageNotFound      = errors.New("page not found")
 	ErrPageDataTooLarge  = errors.New("page data too large")
+	ErrRecordTooLarge    = errors.New("record too large for page")
 	ErrInvalidPageData   = errors.New("invalid page data")
 	ErrPageAlreadyExists = errors.New("page already exists")
 	ErrTxFinished        = errors.New("transaction already finished")
