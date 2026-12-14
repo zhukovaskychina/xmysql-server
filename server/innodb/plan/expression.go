@@ -32,6 +32,8 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
 	unicodeencoding "golang.org/x/text/encoding/unicode"
+
+	"github.com/zhukovaskychina/xmysql-server/server/innodb/vector"
 )
 
 // DataType 数据类型
@@ -990,8 +992,89 @@ func (f *Function) Eval(ctx *EvalContext) (interface{}, error) {
 		return evalRegexpInstr(args)
 	case "REGEXP_REPLACE", "REGEXP_SUBSTR":
 		return evalRegexpCompatibilityFunction(strings.ToUpper(f.FuncName), args)
+	case "STRING_TO_VECTOR", "TO_VECTOR":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("%s requires one argument", f.FuncName)
+		}
+		if args[0] == nil {
+			return nil, nil
+		}
+		text, err := vectorStringArg(args[0])
+		if err != nil {
+			return nil, err
+		}
+		return vector.ParseString(text)
+	case "VECTOR_TO_STRING", "FROM_VECTOR":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("%s requires one argument", f.FuncName)
+		}
+		if args[0] == nil {
+			return nil, nil
+		}
+		raw, err := vectorBytesArg(args[0])
+		if err != nil {
+			return nil, err
+		}
+		return vector.FormatString(raw)
+	case "VECTOR_DIM":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("%s requires one argument", f.FuncName)
+		}
+		if args[0] == nil {
+			return nil, nil
+		}
+		raw, err := vectorBytesArg(args[0])
+		if err != nil {
+			return nil, err
+		}
+		if err := vector.Validate(raw); err != nil {
+			return nil, err
+		}
+		return int64(vector.Dimension(raw)), nil
+	case "DISTANCE", "VECTOR_DISTANCE":
+		if len(args) != 3 {
+			return nil, fmt.Errorf("%s requires three arguments", f.FuncName)
+		}
+		if args[0] == nil || args[1] == nil || args[2] == nil {
+			return nil, nil
+		}
+		left, err := vectorBytesArg(args[0])
+		if err != nil {
+			return nil, err
+		}
+		right, err := vectorBytesArg(args[1])
+		if err != nil {
+			return nil, err
+		}
+		metric, err := vector.ParseMetric(compatString(args[2]))
+		if err != nil {
+			return nil, err
+		}
+		return vector.Distance(left, right, metric)
 	default:
 		return nil, fmt.Errorf("unknown function: %s", f.FuncName)
+	}
+}
+
+func vectorBytesArg(value interface{}) ([]byte, error) {
+	switch typed := value.(type) {
+	case []byte:
+		return typed, nil
+	case string:
+		return []byte(typed), nil
+	default:
+		return nil, fmt.Errorf("expected VECTOR value, got %T", value)
+	}
+}
+
+func vectorStringArg(value interface{}) (string, error) {
+	switch typed := value.(type) {
+	case string:
+		return typed, nil
+	case []byte:
+		return string(typed), nil
+	default:
+		return "", fmt.Errorf("expected string, got %T", value)
 	}
 }
 
