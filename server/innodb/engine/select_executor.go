@@ -55,6 +55,7 @@ type SelectExecutor struct {
 	groupByColumns          []string
 	havingCondition         string
 	orderByColumns          []string
+	orderByExprs            []sqlparser.Expr
 	joinOrderTypes          map[string]metadata.DataType
 	limit                   int
 	offset                  int
@@ -177,6 +178,7 @@ func (se *SelectExecutor) resetExecutionState() {
 	se.groupByColumns = nil
 	se.havingCondition = ""
 	se.orderByColumns = nil
+	se.orderByExprs = nil
 	se.joinOrderTypes = nil
 	se.limit = -1
 	se.offset = 0
@@ -304,6 +306,7 @@ func (se *SelectExecutor) parseOrderBy(orderBy sqlparser.OrderBy) error {
 			column += " ASC"
 		}
 		se.orderByColumns = append(se.orderByColumns, column)
+		se.orderByExprs = append(se.orderByExprs, order.Expr)
 	}
 	return nil
 }
@@ -3700,8 +3703,10 @@ func (se *SelectExecutor) buildSelectResult() *SelectResult {
 		return se.buildAggregateSelectResult()
 	}
 
-	// 应用投影
-	projectedRecords := se.applyProjection(se.resultSet)
+	// ORDER BY may reference base columns that projection omits, so sort the
+	// source rows first and preserve that order through projection.
+	orderedRecords := se.applyOrderBy(se.resultSet)
+	projectedRecords := se.applyProjection(orderedRecords)
 
 	if se.isCountStarQuery() {
 		columns := se.getColumnNames()
@@ -3724,11 +3729,8 @@ func (se *SelectExecutor) buildSelectResult() *SelectResult {
 		}
 	}
 
-	// 应用排序
-	sortedRecords := se.applyOrderBy(projectedRecords)
-
 	// 应用DISTINCT
-	distinctRecords := se.applyDistinct(sortedRecords)
+	distinctRecords := se.applyDistinct(projectedRecords)
 
 	// 应用LIMIT和OFFSET
 	limitedRecords := se.applyLimitOffset(distinctRecords)
@@ -4152,10 +4154,14 @@ func (se *SelectExecutor) applyOrderBy(records []Record) []Record {
 
 	sortedRecords := append([]Record(nil), records...)
 	sort.SliceStable(sortedRecords, func(i, j int) bool {
-		for _, orderSpec := range se.orderByColumns {
-			columnName, desc := parseOrderBySpec(orderSpec)
-			left, leftOK := se.recordValueByColumnName(sortedRecords[i], columnName)
-			right, rightOK := se.recordValueByColumnName(sortedRecords[j], columnName)
+		for position, orderSpec := range se.orderByColumns {
+			_, desc := parseOrderBySpec(orderSpec)
+			var expr sqlparser.Expr
+			if position < len(se.orderByExprs) {
+				expr = se.orderByExprs[position]
+			}
+			left, leftOK := se.orderByValue(sortedRecords[i], orderSpec, expr)
+			right, rightOK := se.orderByValue(sortedRecords[j], orderSpec, expr)
 			if !leftOK || !rightOK {
 				continue
 			}
@@ -4217,6 +4223,45 @@ func parseOrderBySpec(orderSpec string) (string, bool) {
 	default:
 		return trimmed, false
 	}
+}
+
+func (se *SelectExecutor) orderByValue(record Record, orderSpec string, expr sqlparser.Expr) (interface{}, bool) {
+	columnName, _ := parseOrderBySpec(orderSpec)
+	if expr == nil {
+		return se.recordValueByColumnName(record, columnName)
+	}
+	if column, ok := expr.(*sqlparser.ColName); ok && column.Qualifier.IsEmpty() {
+		if value, found := se.recordValueByColumnName(record, columnName); found {
+			return value, true
+		}
+		if aliasExpr := se.projectionAliasExpression(column.Name.String()); aliasExpr != nil {
+			if values, err := se.recordValuesForWhere(record); err == nil {
+				if value, err := se.evaluateProjectionExpression(sqlparser.String(aliasExpr), values); err == nil {
+					return value, true
+				}
+			}
+		}
+		return nil, false
+	}
+	if values, err := se.recordValuesForWhere(record); err == nil {
+		if value, err := se.evaluateProjectionExpression(sqlparser.String(expr), values); err == nil {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
+func (se *SelectExecutor) projectionAliasExpression(name string) sqlparser.Expr {
+	cleanName := strings.ToLower(strings.Trim(strings.TrimSpace(name), "` "))
+	for index, alias := range se.selectAliases {
+		if strings.ToLower(strings.Trim(strings.TrimSpace(alias), "` ")) != cleanName {
+			continue
+		}
+		if index < len(se.selectExprASTs) {
+			return se.selectExprASTs[index]
+		}
+	}
+	return nil
 }
 
 func (se *SelectExecutor) recordValueByColumnName(record Record, columnName string) (interface{}, bool) {
