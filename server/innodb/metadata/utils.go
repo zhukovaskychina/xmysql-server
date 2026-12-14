@@ -24,6 +24,11 @@ func ToBasicValue(value interface{}, col *Column) (basic.Value, error) {
 		return basic.NewBool(value), nil
 	case TypeBlob, TypeTinyBlob, TypeMediumBlob, TypeLongBlob, TypeBinary, TypeVarBinary:
 		return basic.NewBytes(value), nil
+	case TypeVector:
+		if raw, ok := value.([]byte); ok {
+			return basic.NewVector(raw), nil
+		}
+		return nil, basic.ErrUnsupportedType
 	default:
 		return nil, basic.ErrUnsupportedType
 	}
@@ -46,7 +51,7 @@ func FromBasicValue(val basic.Value, col *Column) (interface{}, error) {
 		return val.Time(), nil
 	case TypeBool, TypeBoolean:
 		return val.Bool(), nil
-	case TypeBlob, TypeTinyBlob, TypeMediumBlob, TypeLongBlob, TypeBinary, TypeVarBinary:
+	case TypeBlob, TypeTinyBlob, TypeMediumBlob, TypeLongBlob, TypeBinary, TypeVarBinary, TypeVector:
 		return val.Bytes(), nil
 	default:
 		return nil, basic.ErrUnsupportedType

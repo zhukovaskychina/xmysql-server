@@ -41,6 +41,7 @@ const (
 	ValueTypeJSON
 	ValueTypeBool
 	ValueTypeBoolean
+	ValueTypeVector
 )
 
 // String returns the string representation of ValueType
@@ -106,6 +107,8 @@ func (vt ValueType) String() string {
 		return "JSON"
 	case ValueTypeBool, ValueTypeBoolean:
 		return "BOOLEAN"
+	case ValueTypeVector:
+		return "VECTOR"
 	default:
 		return "UNKNOWN"
 	}
@@ -137,7 +140,7 @@ func (vt ValueType) IsString() bool {
 func (vt ValueType) IsBinary() bool {
 	switch vt {
 	case ValueTypeBinary, ValueTypeVarBinary, ValueTypeTinyBlob, ValueTypeBlob,
-		ValueTypeMediumBlob, ValueTypeLongBlob:
+		ValueTypeMediumBlob, ValueTypeLongBlob, ValueTypeVector:
 		return true
 	default:
 		return false
@@ -188,6 +191,8 @@ func (vt ValueType) GetSize() int {
 		return 1
 	case ValueTypeBool, ValueTypeBoolean:
 		return 1
+	case ValueTypeVector:
+		return -1
 	default:
 		return -1 // Variable length
 	}

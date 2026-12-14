@@ -145,7 +145,7 @@ func (d *DefaultTableRow) GetVarColumns() []ColumnInfo {
 	var varCols []ColumnInfo
 	for _, col := range d.tableMeta.Columns {
 		if col.Type == TypeVarchar || col.Type == TypeVarBinary ||
-			col.Type == TypeText || col.Type == TypeBlob {
+			col.Type == TypeText || col.Type == TypeBlob || col.Type == TypeVector {
 			varCols = append(varCols, ColumnInfo{
 				FieldType:   string(col.Type),
 				FieldLength: col.Length,
@@ -194,6 +194,16 @@ func (c *ColumnMeta) ConvertToBasicValue(val interface{}) (basic.Value, error) {
 			}
 			return basic.NewString(s), nil
 		}
+	case TypeVector:
+		switch value := val.(type) {
+		case []byte:
+			return basic.NewVector(append([]byte(nil), value...)), nil
+		case basic.Value:
+			if value.Type().IsBinary() {
+				return basic.NewVector(append([]byte(nil), value.Bytes()...)), nil
+			}
+		}
+		return nil, fmt.Errorf("column %s: VECTOR value must be binary, got %T", c.Name, val)
 	case TypeGeometry:
 		switch value := val.(type) {
 		case []byte:
