@@ -1681,7 +1681,7 @@ func (e *XMySQLExecutor) formatShowColumnType(columnType metadata.DataType, leng
 
 	if length > 0 {
 		switch metadata.DataType(strings.ToUpper(typeName)) {
-		case metadata.TypeChar, metadata.TypeVarchar, metadata.TypeBinary, metadata.TypeVarBinary:
+		case metadata.TypeChar, metadata.TypeVarchar, metadata.TypeBinary, metadata.TypeVarBinary, metadata.TypeVector:
 			return fmt.Sprintf("%s(%d)", strings.ToUpper(typeName), length)
 		}
 	}

@@ -846,6 +846,8 @@ func (im *InfoSchemaManager) convertDataTypeToMySQLType(dataType metadata.DataTy
 		return common.COLUMN_TYPE_BLOB
 	case metadata.TypeJSON:
 		return common.COLUMN_TYPE_JSON
+	case metadata.TypeVector:
+		return common.COLUMN_TYPE_VECTOR
 	default:
 		return common.COLUMN_TYPE_VARCHAR
 	}
@@ -886,6 +888,8 @@ func (im *InfoSchemaManager) convertMySQLTypeToDataType(mysqlType uint8) metadat
 		return metadata.TypeText
 	case common.COLUMN_TYPE_JSON:
 		return metadata.TypeJSON
+	case common.COLUMN_TYPE_VECTOR:
+		return metadata.TypeVector
 	default:
 		return metadata.TypeVarchar
 	}

@@ -2020,7 +2020,7 @@ func formatInformationSchemaColumnType(typeName string, length int) string {
 	}
 	if length > 0 {
 		switch upper {
-		case "BIT", "CHAR", "VARCHAR", "BINARY", "VARBINARY":
+		case "BIT", "CHAR", "VARCHAR", "BINARY", "VARBINARY", "VECTOR":
 			return fmt.Sprintf("%s(%d)", upper, length)
 		}
 	}

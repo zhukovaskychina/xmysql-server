@@ -3171,8 +3171,11 @@ func (se *SelectExecutor) loadTableMetaFromFrm(dataDir, schemaName, tableName st
 		if typeStr == "" {
 			typeStr = "VARCHAR"
 		}
-		if strings.EqualFold(strings.TrimSpace(typeStr), string(metadata.TypeGeometry)) {
+		switch {
+		case strings.EqualFold(strings.TrimSpace(typeStr), string(metadata.TypeGeometry)):
 			typeStr = string(metadata.TypeGeometry)
+		case strings.EqualFold(strings.TrimSpace(typeStr), string(metadata.TypeVector)):
+			typeStr = string(metadata.TypeVector)
 		}
 		length := 0
 		if n, ok := col["length"].(float64); ok {
