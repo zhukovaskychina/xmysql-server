@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/zhukovaskychina/xmysql-server/server/conf"
 )
 
@@ -194,6 +196,25 @@ func TestEnhancedBTreeAdapterDeletesEmptyLeafAndReusesPage(t *testing.T) {
 	if reusedPage != victimPage {
 		t.Fatalf("new insert page = %d, want reused page %d", reusedPage, victimPage)
 	}
+}
+
+func TestEnhancedBTreeRejectsOversizedRecord(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	storage := NewStorageManager(&conf.Cfg{
+		DataDir:              dataDir,
+		InnodbDataDir:        filepath.Join(dataDir, "innodb"),
+		InnodbBufferPoolSize: 16 * 1024 * 1024,
+		InnodbPageSize:       16384,
+	})
+	t.Cleanup(func() { _ = storage.Close() })
+	handle, err := storage.CreateTablespace("app/oversize")
+	require.NoError(t, err)
+	adapter := NewEnhancedBTreeAdapter(storage, DefaultBTreeConfig)
+	require.NoError(t, adapter.Init(ctx, handle.SpaceID, 3))
+
+	err = adapter.Insert(ctx, "k1", bytes.Repeat([]byte{0xAA}, 20000))
+	require.ErrorIs(t, err, ErrRecordTooLarge)
 }
 
 func TestSimpleRow_SetTransactionId(t *testing.T) {

@@ -117,20 +117,25 @@ func (idx *EnhancedBTreeIndex) Insert(ctx context.Context, key []byte, value []b
 	idx.AddRef()
 	defer idx.Release()
 
+	// 单条记录无法放入空页时直接拒绝，避免无意义地分配新叶子。
+	if idx.indexRecordBlockSizeWith(nil, key, value) > idx.indexRecordBlockCapacity() {
+		return ErrRecordTooLarge
+	}
+
 	// 获取根页面
 	rootPage, err := idx.GetPage(ctx, idx.metadata.RootPageNo)
 	if err != nil {
-		return fmt.Errorf("failed to get root page: %v", err)
+		return fmt.Errorf("failed to get root page: %w", err)
 	}
 	targetPage, err := idx.findLeafPageForInsert(ctx, rootPage, key, value)
 	if err != nil {
-		return fmt.Errorf("failed to find leaf page for insert: %v", err)
+		return fmt.Errorf("failed to find leaf page for insert: %w", err)
 	}
 
 	// 执行插入操作
 	err = idx.insertIntoPage(ctx, targetPage, key, value)
 	if err != nil {
-		return fmt.Errorf("failed to insert into page: %v", err)
+		return fmt.Errorf("failed to insert into page: %w", err)
 	}
 
 	// 更新统计信息
@@ -607,7 +612,14 @@ func (idx *EnhancedBTreeIndex) findLeafPageForInsert(ctx context.Context, startP
 			return page, nil
 		}
 		if page.NextPage == 0 {
-			return idx.allocateLinkedLeafPage(ctx, page)
+			next, err := idx.allocateLinkedLeafPage(ctx, page)
+			if err != nil {
+				return nil, err
+			}
+			if !idx.canPersistRecordBlockWith(next, key, value) {
+				return nil, ErrRecordTooLarge
+			}
+			return next, nil
 		}
 		next, err := idx.GetPage(ctx, page.NextPage)
 		if err != nil {
@@ -793,7 +805,7 @@ func (idx *EnhancedBTreeIndex) insertIntoPage(ctx context.Context, page *BTreePa
 	copy(indexRecord.Value, value)
 	page.Records = append(page.Records, indexRecord)
 	if err := idx.persistIndexRecords(bufferPage, page); err != nil {
-		return fmt.Errorf("failed to persist index records: %v", err)
+		return fmt.Errorf("failed to persist index records: %w", err)
 	}
 	if err := idx.storageManager.GetBufferPoolManager().FlushPage(idx.metadata.SpaceID, page.PageNo); err != nil {
 		logger.Debugf("  Warning: Failed to flush persisted index records: %v\n", err)
@@ -1454,7 +1466,7 @@ func (idx *EnhancedBTreeIndex) persistIndexRecords(bufferPage *buffer_pool.Buffe
 	}
 
 	if enhancedBTreeRecordBlockOffset+len(block) > len(content) {
-		return fmt.Errorf("index record block too large for page-contained persistence: block=%d capacity=%d page=%d", len(block), len(content)-enhancedBTreeRecordBlockOffset, page.PageNo)
+		return fmt.Errorf("%w: block=%d capacity=%d page=%d", ErrRecordTooLarge, len(block), len(content)-enhancedBTreeRecordBlockOffset, page.PageNo)
 	}
 	next := append([]byte(nil), content...)
 	copy(next[enhancedBTreeRecordBlockOffset:], block)
