@@ -1,0 +1,126 @@
+{
+  "client": {
+    "Table": "accounts",
+    "Workload": "soak",
+    "Clients": 256,
+    "Attempts": 1054391,
+    "Success": 1054391,
+    "Rollbacks": 52720,
+    "Deadlocks": 0,
+    "Timeouts": 0,
+    "OtherErrors": 0,
+    "Seconds": 1802.869839128,
+    "TPS": 584.8403346244789,
+    "P50ms": 15.245398,
+    "P95ms": 1336.838636,
+    "P99ms": 9053.356799,
+    "Verified": true,
+    "FirstError": "",
+    "KindP99ms": {
+      "hot": 16304.462175,
+      "locked": 154.359202,
+      "read": 39.300136,
+      "rollback": 150.760171,
+      "update": 139.96546
+    },
+    "KindP50ms": {
+      "hot": 7724.113226,
+      "locked": 40.465685,
+      "read": 7.839135,
+      "rollback": 41.203523,
+      "update": 35.787255
+    },
+    "KindP95ms": {
+      "hot": 12851.542283,
+      "locked": 84.571281,
+      "read": 23.379091,
+      "rollback": 85.592046,
+      "update": 75.509843
+    },
+    "ByKind": {
+      "hot": 52720,
+      "locked": 105439,
+      "read": 632634,
+      "rollback": 52720,
+      "update": 210878
+    },
+    "MinWorkerOps": 3278,
+    "MaxWorkerOps": 4922,
+    "Commits": 369037,
+    "CommitP50ms": 19.437603,
+    "CommitP95ms": 42.909889,
+    "CommitP99ms": 79.883771
+  },
+  "validation": [
+    "verified 1000000 distinct keys and counters",
+    "restart verification passed",
+    "300000 369037 52721 0 []"
+  ],
+  "serverSHA256": "cd75ca37a3fa55708d2afc39b81ae3d6bc2ecfa8c1bb341f15e154964479e123",
+  "clientSHA256": "915f07d61d8d9f83cc644fe761c8bf125a8a544a9b5c2179dfd333b0fb5440dd",
+  "window": {
+    "obs": [
+      [
+        "1–5",
+        164248,
+        164248,
+        0,
+        547.49,
+        651.37
+      ],
+      [
+        "6–10",
+        144581,
+        144581,
+        0,
+        481.94,
+        677.55
+      ],
+      [
+        "11–15",
+        152967,
+        152967,
+        0,
+        509.89,
+        652.41
+      ],
+      [
+        "16–20",
+        196245,
+        196245,
+        0,
+        654.15,
+        674.86
+      ],
+      [
+        "21–25",
+        200187,
+        200187,
+        0,
+        667.29,
+        677.34
+      ],
+      [
+        "26–30",
+        195907,
+        195907,
+        0,
+        653.02,
+        692.12
+      ]
+    ],
+    "wallgap": 16,
+    "drift": 0.97,
+    "success": 1054135,
+    "failed": 0,
+    "minconn": 256,
+    "maxconn": 256,
+    "pid": 1,
+    "low": 609.49609375,
+    "peak": 706.546875,
+    "maxfd": 365,
+    "clock": 1774.6100000000006,
+    "tps": 585.63,
+    "rate": "0.0000"
+  }
+}

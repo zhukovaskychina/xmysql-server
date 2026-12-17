@@ -42,7 +42,17 @@ XMySQL Server 是一个数据库系统工程项目：它实现了 MySQL 客户�
 
 ## 性能说明
 
-性能数据来自仓库内可复现的测试，只代表当前开发阶段的水平，不作为与 MySQL 的横评结论。
+### 单行热点更新 · 1,000 万行 · 512 并发
+
+本轮使用本地开发版本，提前停止后保留 85 个完整分钟，平均每秒成功 599.52 次，失败 3,216 次。两条曲线均取前 85 分钟。未取得全程 P99，未做重启校验。
+
+![热点更新 P99、失败次数、吞吐和服务端 RSS 分钟曲线](docs/planning/2026-12-17-xmysql-10m-commit-pipeline.zh-CN.svg)
+
+[压测记录](docs/planning/2026-12-17-xmysql-10m-commit-pipeline.md) · [分钟数据](docs/planning/2026-12-17-xmysql-10m-commit-pipeline.csv)
+
+### 单连接 JDBC 测试
+
+下表为 2026-12-09 的单连接基准数据。
 
 | 场景 | 数据量 | 耗时 | 吞吐 |
 | --- | ---: | ---: | ---: |
@@ -54,7 +64,7 @@ XMySQL Server 是一个数据库系统工程项目：它实现了 MySQL 客户�
 
 测试于 2026-12-09：Windows 11 客户端 + WSL2 Ubuntu 服务端，Intel Core i5-13500H，JDK 17 + MySQL Connector/J，单连接，本地虚拟网络，默认 `jdbc_local.ini`（`flush_log_at_trx_commit=1`）。每个场景只跑一次，作为量级参考，不是与 MySQL 的横评。
 
-写入目前主要耗在持久化：每次分配自增主键都会重写并刷盘 `_xmysql_auto_increment.json`，且每条语句同步刷 redo 日志。读取走 Buffer Pool，比写入快约两个数量级。去掉逐行状态文件、引入 group commit 是最直接的优化方向。
+在该基准版本中，每次分配自增主键都会重写并刷盘 `_xmysql_auto_increment.json`，每条语句也会同步刷 redo 日志。写入延迟主要来自这两项持久化开销。
 
 ### 架构层面的性能特征
 
@@ -62,7 +72,7 @@ XMySQL Server 是一个数据库系统工程项目：它实现了 MySQL 客户�
 - **执行**：Volcano 模型执行器，算子按批次拉取；哈希连接与哈希聚合在中小规模数据集上有专门基准覆盖。
 - **存储**：Buffer Pool 采用 LRU 淘汰；B+Tree 索引支持范围查询；页面在内存中以统一页结构管理，减少序列化开销。
 - **事务与持久化**：MVCC 读取不加锁；redo 日志按 `flush_log_at_trx_commit` 控制刷盘；崩溃恢复基于 redo/undo 重放。
-- **已知瓶颈**：写延迟主要来自逐行持久化（自增状态文件 + 同步刷 redo），而不是解析（解析约 17–25 微秒/条）；尚未做高并发写入压测。
+- **热点更新**在 512 并发下仍出现锁等待超时。上图展示了每分钟的热点更新 P99 延迟。
 
 ### 复现方式
 

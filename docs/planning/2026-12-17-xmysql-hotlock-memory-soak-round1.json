@@ -1,0 +1,126 @@
+{
+  "client": {
+    "Table": "accounts",
+    "Workload": "soak",
+    "Clients": 256,
+    "Attempts": 660449,
+    "Success": 660250,
+    "Rollbacks": 33023,
+    "Deadlocks": 0,
+    "Timeouts": 199,
+    "OtherErrors": 0,
+    "Seconds": 1805.015985526,
+    "TPS": 365.78623419093793,
+    "P50ms": 26.896639,
+    "P95ms": 4451.63498,
+    "P99ms": 15537.291398,
+    "Verified": true,
+    "FirstError": "Error 1205 (HY000): [engine][execute-update] code=E_UNKNOWN tx=0 scope=million.: execute storage-integrated UPDATE failed: lock wait timeout exceeded; try restarting transaction: context deadline exceeded",
+    "KindP99ms": {
+      "hot": 29882.615326,
+      "locked": 390.430983,
+      "read": 90.336368,
+      "rollback": 345.194714,
+      "update": 349.387532
+    },
+    "KindP50ms": {
+      "hot": 11967.582683,
+      "locked": 58.39475,
+      "read": 13.672097,
+      "rollback": 58.437016,
+      "update": 50.26676
+    },
+    "KindP95ms": {
+      "hot": 22067.54825,
+      "locked": 152.655189,
+      "read": 46.519013,
+      "rollback": 149.419628,
+      "update": 132.688488
+    },
+    "ByKind": {
+      "hot": 33023,
+      "locked": 66045,
+      "read": 396268,
+      "rollback": 33023,
+      "update": 132090
+    },
+    "MinWorkerOps": 2048,
+    "MaxWorkerOps": 3142,
+    "Commits": 230959,
+    "CommitP50ms": 26.945842,
+    "CommitP95ms": 77.912238,
+    "CommitP99ms": 187.010721
+  },
+  "validation": [
+    "verified 1000000 distinct keys and counters",
+    "restart verification passed",
+    "198135 230959 32825 1 [('1000000', 199)]"
+  ],
+  "serverSHA256": "190b2408ad82b048f36c3194f47f5f58782cc24f26c74c1b7ef32032c91805bd",
+  "clientSHA256": "915f07d61d8d9f83cc644fe761c8bf125a8a544a9b5c2179dfd333b0fb5440dd",
+  "window": {
+    "obs": [
+      [
+        "1–5",
+        127992,
+        127992,
+        0,
+        426.64,
+        648.93
+      ],
+      [
+        "6–10",
+        93631,
+        93631,
+        0,
+        312.1,
+        663.13
+      ],
+      [
+        "11–15",
+        95924,
+        95823,
+        101,
+        319.41,
+        655.07
+      ],
+      [
+        "16–20",
+        86481,
+        86383,
+        98,
+        287.94,
+        664.91
+      ],
+      [
+        "21–25",
+        123730,
+        123730,
+        0,
+        412.43,
+        652.96
+      ],
+      [
+        "26–30",
+        132435,
+        132435,
+        0,
+        441.45,
+        674.01
+      ]
+    ],
+    "wallgap": 16,
+    "drift": 0.98,
+    "success": 659994,
+    "failed": 199,
+    "minconn": 256,
+    "maxconn": 256,
+    "pid": 1,
+    "low": 587.7578125,
+    "peak": 1931.82421875,
+    "maxfd": 496,
+    "clock": 1789.070000000007,
+    "tps": 366.66,
+    "rate": "0.0301"
+  }
+}

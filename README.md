@@ -54,7 +54,17 @@ Exact support status per command is tracked in [MySQL 8.4 command support](docs/
 
 ## Performance
 
-Numbers below come from reproducible tests in this repository. They describe the current development stage and are **not** a benchmark against MySQL.
+### Single-row contention · 10M rows · 512 clients
+
+The test used a local development build and stopped early after 85 complete minutes. It recorded 599.52 successful operations/s and 3,216 failures. Both curves cover the same first 85 minutes. The full-run P99 and restart checks are unavailable.
+
+![Minute-by-minute hot update P99, errors, throughput and server RSS](docs/planning/2026-12-17-xmysql-10m-commit-pipeline.svg)
+
+[Run report](docs/planning/2026-12-17-xmysql-10m-commit-pipeline.md) · [Minute samples](docs/planning/2026-12-17-xmysql-10m-commit-pipeline.csv)
+
+### Single-connection JDBC measurements
+
+The table shows the single-connection baseline from 2026-12-09.
 
 | Workload | Rows | Time | Throughput |
 | --- | ---: | ---: | ---: |
@@ -66,7 +76,7 @@ Numbers below come from reproducible tests in this repository. They describe the
 
 Measured on 2026-12-09 with a Windows 11 client and a WSL2 Ubuntu server on an Intel Core i5-13500H, JDK 17 with MySQL Connector/J, one connection over the local virtual network, and the default `jdbc_local.ini` (`flush_log_at_trx_commit=1`). One run per workload: treat these as an order-of-magnitude baseline, not a competitive benchmark.
 
-Writes are currently dominated by durability work: every auto-increment allocation rewrites and flushes `_xmysql_auto_increment.json`, and each statement flushes redo synchronously. Reads are served from the buffer pool and are roughly two orders of magnitude faster than writes. Removing the per-row state file and adding group commit are the obvious next steps.
+In the baseline build, every auto-increment allocation rewrote and flushed `_xmysql_auto_increment.json`, and each statement flushed redo synchronously. These durability costs dominated write latency.
 
 ### Where the time goes
 
@@ -74,7 +84,7 @@ Writes are currently dominated by durability work: every auto-increment allocati
 - **Execution:** a Volcano-model pipeline with batch-at-a-time operators; hash joins and hash aggregation have dedicated benchmarks on small and medium inputs.
 - **Storage:** an LRU buffer pool, B+Tree range scans, and a unified in-memory page layout that avoids extra serialization.
 - **Transactions and durability:** MVCC reads do not take locks; redo flushing follows `flush_log_at_trx_commit`; crash recovery replays redo/undo.
-- **Known costs:** write latency is dominated by per-row durability work, not parsing (parsing is roughly 17–25 µs per statement in the repository's recorded benchmark); sustained high-concurrency workloads have not been profiled.
+- **Hot updates** under 512 concurrent clients still encountered lock wait timeouts. The chart above shows the P99 latency for each minute.
 
 ### Reproduce
 

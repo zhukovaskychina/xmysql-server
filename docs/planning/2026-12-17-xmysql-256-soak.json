@@ -1,0 +1,52 @@
+{
+  "Table": "accounts",
+  "Workload": "soak",
+  "Clients": 256,
+  "Attempts": 362234,
+  "Success": 361555,
+  "Rollbacks": 18112,
+  "Deadlocks": 0,
+  "Timeouts": 679,
+  "OtherErrors": 0,
+  "Seconds": 1807.581769409,
+  "TPS": 200.02138001104794,
+  "P50ms": 61.773379,
+  "P95ms": 1858.012459,
+  "P99ms": 27781.689,
+  "Verified": true,
+  "FirstError": "Error 1205 (HY000): [engine][execute-update] code=E_UNKNOWN tx=0 scope=million.: execute storage-integrated UPDATE failed: lock wait timeout exceeded; try restarting transaction: context deadline exceeded",
+  "KindP99ms": {
+    "hot": 30201.772225,
+    "locked": 454.052843,
+    "read": 160.618454,
+    "rollback": 523.490741,
+    "update": 413.039442
+  },
+  "KindP50ms": {
+    "hot": 23934.390519,
+    "locked": 107.972949,
+    "read": 37.84419,
+    "rollback": 132.30571,
+    "update": 95.763253
+  },
+  "KindP95ms": {
+    "hot": 30068.415581,
+    "locked": 241.906775,
+    "read": 97.571377,
+    "rollback": 291.340179,
+    "update": 219.428281
+  },
+  "ByKind": {
+    "hot": 18112,
+    "locked": 36223,
+    "read": 217340,
+    "rollback": 18112,
+    "update": 72447
+  },
+  "MinWorkerOps": 1043,
+  "MaxWorkerOps": 2037,
+  "Commits": 126103,
+  "CommitP50ms": 35.232778,
+  "CommitP95ms": 83.741653,
+  "CommitP99ms": 151.455146
+}

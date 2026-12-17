@@ -1,0 +1,19 @@
+{
+  "start": "2026-12-17T16:14:07.500765881+08:00",
+  "status": "interrupted by user",
+  "durationSeconds": 5100,
+  "plannedSeconds": 7200,
+  "rows": 10000000,
+  "requestedClients": 512,
+  "serverSHA256": "6650596d52d8ea9ec06558e6ce2bdc05a675397ede4bd9d299e1aac1949ffdb6",
+  "clientSHA256": "5518fb1bb1aa980bf1bd8dc4512eb8e965777567f0176651d9fecc3fcc764643",
+  "observed": {
+    "success": 3057565,
+    "failed": 3216,
+    "completed": 3060781,
+    "tps": 599.52,
+    "peak": 1084.86
+  },
+  "verified": null,
+  "overallHotP99ms": null
+}

@@ -1,0 +1,158 @@
+{
+  "start": "2026-12-17T11:29:59.076562664+08:00",
+  "durationSeconds": 7200,
+  "rows": 10000000,
+  "requestedClients": 512,
+  "exitCode": 1,
+  "serverSHA256": "bf065aa0e5f1a2bc854df60cbb3fe16e3b739a4a48a98fa3878af53609548ff5",
+  "clientSHA256": "5518fb1bb1aa980bf1bd8dc4512eb8e965777567f0176651d9fecc3fcc764643",
+  "observed": {
+    "obs": [
+      [
+        "1–15",
+        600537,
+        599634,
+        903,
+        666.26,
+        857.26
+      ],
+      [
+        "16–30",
+        599662,
+        599437,
+        225,
+        666.04,
+        876.45
+      ],
+      [
+        "31–45",
+        517068,
+        516184,
+        884,
+        573.54,
+        945.52
+      ],
+      [
+        "46–60",
+        371654,
+        367941,
+        3713,
+        408.82,
+        895.75
+      ],
+      [
+        "61–75",
+        576090,
+        576090,
+        0,
+        640.1,
+        877.7
+      ],
+      [
+        "76–90",
+        578716,
+        577911,
+        805,
+        642.12,
+        891.57
+      ],
+      [
+        "91–105",
+        380744,
+        377716,
+        3028,
+        419.68,
+        897.57
+      ],
+      [
+        "106–120",
+        637826,
+        636908,
+        918,
+        707.68,
+        873.36
+      ]
+    ],
+    "wallgap": 16,
+    "drift": 0.97,
+    "success": 4251821,
+    "failed": 10476,
+    "minconn": 512,
+    "maxconn": 512,
+    "pid": 1,
+    "low": 703.5390625,
+    "peak": 1050.078125,
+    "maxfd": 629,
+    "clock": 7177.690000000002,
+    "tps": 590.53,
+    "rate": "0.2458"
+  },
+  "client": {
+    "Table": "accounts",
+    "Workload": "soak",
+    "Clients": 512,
+    "Attempts": 4262809,
+    "Success": 4252333,
+    "Rollbacks": 213141,
+    "Deadlocks": 0,
+    "Timeouts": 10476,
+    "OtherErrors": 0,
+    "Seconds": 7203.05010984,
+    "TPS": 590.3517170026263,
+    "P50ms": 10.49395,
+    "P95ms": 10513.218553,
+    "P99ms": 19927.296206,
+    "Verified": true,
+    "FirstError": "Error 1205 (HY000): [engine][execute-update] code=E_UNKNOWN tx=0 scope=million.: execute storage-integrated UPDATE failed: lock wait timeout exceeded; try restarting transaction: context deadline exceeded",
+    "KindP99ms": {
+      "hot": 30725.068097,
+      "locked": 1554.030368,
+      "read": 143.100082,
+      "rollback": 1647.963829,
+      "update": 1458.167987
+    },
+    "KindP50ms": {
+      "hot": 14313.354079,
+      "locked": 36.380091,
+      "read": 2.265611,
+      "rollback": 38.685695,
+      "update": 33.522352
+    },
+    "KindP95ms": {
+      "hot": 30007.67822,
+      "locked": 201.495584,
+      "read": 27.180067,
+      "rollback": 219.111555,
+      "update": 189.973884
+    },
+    "ByKind": {
+      "hot": 213141,
+      "locked": 426281,
+      "read": 2557684,
+      "rollback": 213141,
+      "update": 852562
+    },
+    "MinWorkerOps": 7261,
+    "MaxWorkerOps": 9674,
+    "Commits": 1481508,
+    "CommitP50ms": 11.345262,
+    "CommitP95ms": 48.338012,
+    "CommitP99ms": 345.198142
+  },
+  "validation": [
+    "verified 10000000 distinct keys and counters",
+    "restart verification passed",
+    "1278844 1481508 202665 1 [('10000000', 10476)]"
+  ],
+  "clientVerifiedCount": 2,
+  "memoryAfter15m": {
+    "slope": 0.14,
+    "start": 861.08,
+    "end": 873.36,
+    "delta": 12.28,
+    "low": 824.53,
+    "peak": 1050.08,
+    "mean": 884.04,
+    "count": 419
+  }
+}
