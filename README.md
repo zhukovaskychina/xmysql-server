@@ -7,7 +7,8 @@
 
   [English](README.md) · [简体中文](README.zh-CN.md)
 
-  [![Go CI](https://github.com/zhukovaskychina/xmysql-server/actions/workflows/go.yml/badge.svg?branch=dev)](https://github.com/zhukovaskychina/xmysql-server/actions/workflows/go.yml)
+  main [![Go CI (main)](https://github.com/zhukovaskychina/xmysql-server/actions/workflows/go.yml/badge.svg?branch=main)](https://github.com/zhukovaskychina/xmysql-server/actions/workflows/go.yml?query=branch%3Amain)
+  dev [![Go CI (dev)](https://github.com/zhukovaskychina/xmysql-server/actions/workflows/go.yml/badge.svg?branch=dev)](https://github.com/zhukovaskychina/xmysql-server/actions/workflows/go.yml?query=branch%3Adev)
   [![Go Version](https://img.shields.io/badge/go-1.24%2B-00ADD8?logo=go)](https://go.dev/dl/)
   [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
   [![Latest Release](https://img.shields.io/github/v/release/zhukovaskychina/xmysql-server?sort=semver)](https://github.com/zhukovaskychina/xmysql-server/releases)
