@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,6 +32,7 @@ type VectorIndexMeta struct {
 	State          string `json:"state"`
 	UUID           string `json:"uuid"`
 	BuildLSN       uint64 `json:"build_lsn"`
+	DurableLSN     uint64 `json:"durable_lsn,omitempty"`
 	ErrorMessage   string `json:"error_message"`
 }
 
@@ -427,8 +429,23 @@ func (m *VectorIndexManager) MarkStale(schemaName, tableName, columnName, reason
 	if index == nil {
 		return
 	}
+	if err := m.staleLocked(index, reason); err != nil {
+		logger.Warnf("persist stale vector index: %v", err)
+	}
+}
+
+// Keep planner state and the restart catalog in agreement after a DML failure.
+func (m *VectorIndexManager) staleLocked(index *managedVectorIndex, reason string) error {
 	index.state = VectorIndexStale
 	index.errorMessage = reason
+	for key, meta := range m.catalog {
+		if vectorIndexKey(meta.SchemaName, meta.TableName, meta.ColumnName) == vectorIndexKey(index.schemaName, index.tableName, index.columnName) {
+			meta.State = VectorIndexStale
+			meta.ErrorMessage = reason
+			m.catalog[key] = meta
+		}
+	}
+	return m.saveCatalogLocked()
 }
 
 // OnInsert adds one clustered row to every vector index on its table.
@@ -478,6 +495,7 @@ func (m *VectorIndexManager) apply(table []byte, fn func(index *managedVectorInd
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var applyErr error
 	for _, index := range m.indexes {
 		if !strings.EqualFold(index.schemaName, schemaName) || !strings.EqualFold(index.tableName, tableName) {
 			continue
@@ -487,13 +505,11 @@ func (m *VectorIndexManager) apply(table []byte, fn func(index *managedVectorInd
 			continue
 		}
 		if err := fn(index); err != nil {
-			index.state = VectorIndexStale
-			index.errorMessage = err.Error()
+			applyErr = errors.Join(applyErr, err, m.staleLocked(index, err.Error()))
 			logger.Warnf("vector index %s.%s.%s marked STALE: %v", index.schemaName, index.tableName, index.columnName, err)
-			return err
 		}
 	}
-	return nil
+	return applyErr
 }
 
 func splitVectorIndexTable(table string) (string, string) {
@@ -567,6 +583,20 @@ func (m *VectorIndexManager) Close() error {
 			}
 			index.wal = nil
 		}
+	}
+	// The WAL may be newer after a crash, but cannot be shorter than the
+	// last clean close. Old catalogs omit this optional lower bound.
+	changed := false
+	for key, meta := range m.catalog {
+		index := m.indexes[vectorIndexKey(meta.SchemaName, meta.TableName, meta.ColumnName)]
+		if index != nil && index.state == VectorIndexReady && index.lsn > meta.DurableLSN {
+			meta.DurableLSN = index.lsn
+			m.catalog[key] = meta
+			changed = true
+		}
+	}
+	if changed {
+		closeErr = errors.Join(closeErr, m.saveCatalogLocked())
 	}
 	return closeErr
 }

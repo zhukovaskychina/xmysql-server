@@ -44,6 +44,12 @@ const (
 
 // Transaction 表示一个事务
 type Transaction struct {
+	point              pointTarget
+	parent             *pointHandoff
+	sealed             *commitTicket // under tm.mu, only the tail of a sealed unified batch
+	prior              commitDependency
+	coordinatorOwned   bool
+	rollbackOnly       bool                 // selected deadlock victim, never commit partial work
 	ID                 int64                // 事务ID
 	State              uint8                // 事务状态
 	IsolationLevel     uint8                // 隔离级别
@@ -138,12 +144,16 @@ type TransactionSnapshot struct {
 
 // TransactionManager 事务管理器
 type TransactionManager struct {
+	joint                  jointCommit
+	ranges                 rangeDirectory
 	mu                     sync.RWMutex
 	nextTrxID              int64                  // 下一个事务ID
 	transactionAllocations uint64                 // total logical transaction objects allocated
 	activeRollbacks        atomic.Int64           // number of rollback operations currently executing
 	activeTransactions     map[int64]*Transaction // 活跃事务
-	rollbackInProgress     map[int64]bool         // transactions currently executing undo rollback
+	finishing              map[int64]bool         // Commit or rollback owns the outcome while I/O runs outside mu.
+	draining               bool
+	outcomes               sync.WaitGroup
 
 	// 日志管理器
 	redoManager *RedoLogManager
@@ -158,6 +168,8 @@ type TransactionManager struct {
 	longTxnConfig  *LongTransactionConfig
 	longTxnStats   *LongTransactionStats
 	alertChan      chan *LongTransactionAlert
+	monitorMu      sync.Mutex // serialize start and stop through the worker's exit
+	monitorChanged chan struct{}
 	stopMonitor    chan struct{}
 	monitorRunning bool
 	monitorWg      sync.WaitGroup
@@ -175,6 +187,9 @@ func NewTransactionManager(redoDir, undoDir string) (*TransactionManager, error)
 		return nil, errors.Join(fmt.Errorf("initialize undo log: %w", err), redoManager.Close())
 	}
 
+	undoManager.mu.Lock()
+	undoManager.highLSN = max(undoManager.highLSN, redoManager.recoveredUndoHigh)
+	undoManager.mu.Unlock()
 	// 默认长事务检测配置
 	longTxnConfig := &LongTransactionConfig{
 		WarningThreshold:  30 * time.Second,  // 30秒警告
@@ -186,9 +201,9 @@ func NewTransactionManager(redoDir, undoDir string) (*TransactionManager, error)
 	}
 
 	tm := &TransactionManager{
-		nextTrxID:             1,
+		nextTrxID:             max(int64(1), redoManager.recoveredTxHigh, undoManager.reconcile(redoManager.recoveredCommits)),
 		activeTransactions:    make(map[int64]*Transaction),
-		rollbackInProgress:    make(map[int64]bool),
+		finishing:             make(map[int64]bool),
 		redoManager:           redoManager,
 		undoManager:           undoManager,
 		defaultIsolationLevel: common.TRX_ISO_REPEATABLE_READ,
@@ -197,11 +212,14 @@ func NewTransactionManager(redoDir, undoDir string) (*TransactionManager, error)
 		longTxnStats: &LongTransactionStats{
 			LastCheckTime: time.Now(),
 		},
-		alertChan:   make(chan *LongTransactionAlert, 100),
-		stopMonitor: make(chan struct{}),
+		alertChan:      make(chan *LongTransactionAlert, 100),
+		monitorChanged: make(chan struct{}, 1),
 	}
 
-	// 启动长事务监控
+	coord := &flushWindow{}
+	undoManager.group.reserve.shared = coord
+	redoManager.pipeline.control.shared = coord
+	redoManager.recoveredCommits = nil
 	tm.StartLongTransactionMonitor()
 
 	return tm, nil
@@ -219,8 +237,15 @@ func (tm *TransactionManager) GetUndoLogManager() *UndoLogManager {
 
 // Begin 开始新事务
 func (tm *TransactionManager) Begin(isReadOnly bool, isolationLevel uint8) (*Transaction, error) {
+	if err := tm.PointCommitError(); err != nil {
+		return nil, err
+	}
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
+
+	if tm.draining {
+		return nil, ErrInvalidTrxState
+	}
 
 	// 分配事务ID
 	trxID := atomic.AddInt64(&tm.nextTrxID, 1)
@@ -240,6 +265,7 @@ func (tm *TransactionManager) Begin(isReadOnly bool, isolationLevel uint8) (*Tra
 	// 创建ReadView（对于RR和RC隔离级别）
 	if isolationLevel >= common.TRX_ISO_READ_COMMITTED {
 		trx.ReadView = tm.createReadView(trxID)
+		tm.undoManager.pin(trx.ReadView)
 		if tm.undoPurger != nil && trx.ReadView != nil {
 			trx.purgeReadViewToken = tm.undoPurger.RegisterActiveReadView(trx.ReadView)
 		}
@@ -277,69 +303,138 @@ func (tm *TransactionManager) GetActiveRollbacks() int64 {
 
 // Commit 提交事务
 func (tm *TransactionManager) Commit(trx *Transaction) error {
+	return tm.CommitWithJournal(trx, nil)
+}
+
+// CommitWithJournal keeps the transaction active and fences successors through
+// journal and the group's final durability fence (unified or staged).
+// The optional callback syncs an already staged journal. It must not
+// mutate transaction state or publish any further page changes.
+func (tm *TransactionManager) CommitWithJournal(trx *Transaction, journal func() error) error {
+	if err := tm.PointCommitError(); err != nil {
+		return err
+	}
+	tm.mu.Lock()
+	if tm.draining || trx == nil || tm.activeTransactions[trx.ID] != trx || tm.ranges.waiting[trx.ID] != nil || trx.rollbackOnly || trx.State != common.TRX_STATE_ACTIVE || tm.finishing[trx.ID] {
+		tm.mu.Unlock()
+		return ErrInvalidTrxState
+	}
+	// Keep the transaction active for read views and purge until
+	// its own commit marker has crossed the durability fence. A local
+	// point chain may stage multiple versions, but publishes only a durable prefix.
+	tm.finishing[trx.ID] = true
+	followers := tm.ranges.pointFollowers(trx.ID)
+	tm.outcomes.Add(1)
+	tm.mu.Unlock()
+	defer tm.outcomes.Done()
+	start := time.Now()
+	defer tm.joint.commit.record(start)
+	if err := tm.flushJoint(trx, journal, followers); err != nil {
+		// A rejected journal vote must wake its predecessor, even if
+		// there is no subsequent client ROLLBACK.
+		if parentErr := trx.parent.wait(); parentErr != nil {
+			return parentErr
+		}
+		if failure := tm.PointCommitError(); failure != nil {
+			return failure
+		}
+		tm.mu.Lock()
+		delete(tm.finishing, trx.ID)
+		tm.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// Publish a durable group in a single lifecycle critical section. Client
+// goroutines stay asleep through both the redo fence and lock release.
+func (tm *TransactionManager) publishCommitted(batch []*commitTicket) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
-
-	// 检查事务状态
-	if trx.State != common.TRX_STATE_ACTIVE {
-		return ErrInvalidTrxState
-	}
-	if tm.rollbackInProgress[trx.ID] {
-		return ErrInvalidTrxState
-	}
-
-	// 写入Redo日志
-	for _, redoLog := range trx.RedoLogs {
-		if _, err := tm.redoManager.Append(&redoLog); err != nil {
-			return err
+	{
+		// Keep finishing and all row locks fenced while awaiting an unrelated
+		// Undo fsync. Never invert the lifecycle -> undo lock order. Fall back
+		// to ordinary lock acquisition if new groups repeatedly get ahead.
+		u := tm.undoManager
+		for retries := 0; !u.mu.TryLock(); retries++ {
+			if retries >= 2 {
+				u.mu.Lock()
+				break
+			}
+			tm.mu.Unlock()
+			u.mu.Lock()
+			// Never block in reverse lock order. If the lifecycle lock is
+			// immediately available, retain our place between undo groups.
+			if tm.mu.TryLock() {
+				break
+			}
+			u.mu.Unlock()
+			tm.mu.Lock()
 		}
 	}
-	// Keep the physical transaction outcome in the same flushed WAL stream as
-	// its data records. Recovery uses this durable marker to distinguish a
-	// storage commit that was interrupted before the higher-level replication
-	// journal/GTID publication from an actually abandoned transaction.
-	if _, err := tm.redoManager.Append(&RedoLogEntry{
-		TrxID: trx.ID,
-		Type:  LOG_TYPE_TXN_COMMIT,
-		Data:  append([]byte(nil), trx.CommitMetadata...),
-	}); err != nil {
-		return err
+	now := time.Now()
+	changed := false
+	for _, t := range batch {
+		trx := t.tx
+		trx.State = common.TRX_STATE_COMMITTED
+		trx.LastActiveTime = now
+		if t.unified {
+			delete(tm.undoManager.points, trx.ID)
+		}
+		if tm.undoManager.activeTxns[trx.ID] {
+			tm.undoManager.retainLocked(trx.ID, now)
+			changed = true
+		}
 	}
-	// 确保Redo日志持久化
-	if err := tm.redoManager.Flush(0); err != nil {
-		return err
+	if changed {
+		tm.undoManager.updateOldestLocked()
+		tm.undoManager.wakePurge(tm.undoManager.purgeThreshold)
 	}
-
-	// 更新事务状态
-	trx.State = common.TRX_STATE_COMMITTED
-	trx.LastActiveTime = time.Now()
-
-	// 清理Undo日志
-	tm.undoManager.Cleanup(trx.ID)
-
-	// 移除活跃事务记录
-	delete(tm.activeTransactions, trx.ID)
-	tm.unregisterPurgeReadViewLocked(trx)
-
-	return nil
+	tm.undoManager.mu.Unlock()
+	for _, t := range batch {
+		trx := t.tx
+		tm.finishPoint(t, nil)
+		delete(tm.finishing, trx.ID)
+		tm.ranges.releasing = commitDependency{tx: trx.ID, lsn: t.lsn, physical: t.unified}
+		tm.ranges.release(trx.ID)
+		tm.ranges.releasing = commitDependency{}
+		delete(tm.activeTransactions, trx.ID)
+		tm.unregisterPurgeReadViewLocked(trx)
+	}
 }
 
 // Rollback 回滚事务
 func (tm *TransactionManager) Rollback(trx *Transaction) error {
 	tm.mu.Lock()
-	if trx.State != common.TRX_STATE_ACTIVE || tm.rollbackInProgress[trx.ID] {
+	if trx == nil {
 		tm.mu.Unlock()
 		return ErrInvalidTrxState
 	}
-	tm.rollbackInProgress[trx.ID] = true
+	// Capture the dependency under the same mutex as the handoff. A
+	// disconnect racing a grant cannot release the row before its parent.
+	if p := trx.parent; p != nil {
+		tm.mu.Unlock()
+		if err := p.wait(); err != nil {
+			return err
+		}
+		tm.mu.Lock()
+	}
+	if tm.draining || trx.State != common.TRX_STATE_ACTIVE || tm.finishing[trx.ID] {
+		tm.mu.Unlock()
+		return ErrInvalidTrxState
+	}
+	tm.finishing[trx.ID] = true
+	tm.ranges.cancel(trx.ID, ErrInvalidTrxState)
 	tm.activeRollbacks.Add(1)
+	tm.outcomes.Add(1)
+	defer tm.outcomes.Done()
 	tm.mu.Unlock()
 
 	err := tm.undoManager.Rollback(trx.ID)
 
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
-	delete(tm.rollbackInProgress, trx.ID)
+	delete(tm.finishing, trx.ID)
 	tm.activeRollbacks.Add(-1)
 	if err != nil {
 		return err
@@ -347,6 +442,7 @@ func (tm *TransactionManager) Rollback(trx *Transaction) error {
 
 	trx.State = common.TRX_STATE_ROLLED_BACK
 	trx.LastActiveTime = time.Now()
+	tm.ranges.release(trx.ID)
 	delete(tm.activeTransactions, trx.ID)
 	tm.unregisterPurgeReadViewLocked(trx)
 	return nil
@@ -354,18 +450,28 @@ func (tm *TransactionManager) Rollback(trx *Transaction) error {
 
 // rollbackLocked 回滚事务（调用者必须持有锁）
 func (tm *TransactionManager) rollbackLocked(trx *Transaction) error {
+	if p := trx.parent; p != nil {
+		select {
+		case <-p.done:
+			if p.err != nil {
+				return p.err
+			}
+		default:
+			return ErrInvalidTrxState
+		}
+	}
+	if trx.coordinatorOwned {
+		return ErrInvalidTrxState
+	}
 	// 检查事务状态
-	if trx.State != common.TRX_STATE_ACTIVE {
+	if trx.State != common.TRX_STATE_ACTIVE || tm.finishing[trx.ID] {
 		return ErrInvalidTrxState
 	}
-	if tm.rollbackInProgress[trx.ID] {
-		return ErrInvalidTrxState
-	}
-	tm.rollbackInProgress[trx.ID] = true
+	tm.finishing[trx.ID] = true
 
 	tm.activeRollbacks.Add(1)
 	defer func() {
-		delete(tm.rollbackInProgress, trx.ID)
+		delete(tm.finishing, trx.ID)
 		tm.activeRollbacks.Add(-1)
 	}()
 
@@ -379,6 +485,7 @@ func (tm *TransactionManager) rollbackLocked(trx *Transaction) error {
 	trx.LastActiveTime = time.Now()
 
 	// 清理事务记录
+	tm.ranges.release(trx.ID)
 	delete(tm.activeTransactions, trx.ID)
 	tm.unregisterPurgeReadViewLocked(trx)
 
@@ -414,6 +521,9 @@ func (tm *TransactionManager) SetUndoPurger(purger *UndoPurger) {
 }
 
 func (tm *TransactionManager) unregisterPurgeReadViewLocked(trx *Transaction) {
+	if trx != nil && tm.undoManager != nil {
+		tm.undoManager.ReleaseView(trx.ReadView)
+	}
 	if tm.undoPurger == nil || trx == nil || trx.purgeReadViewToken == 0 {
 		return
 	}
@@ -427,7 +537,7 @@ func (tm *TransactionManager) Savepoint(trx *Transaction, name string) error {
 	defer tm.mu.Unlock()
 
 	// 检查事务状态
-	if trx.State != common.TRX_STATE_ACTIVE {
+	if trx.State != common.TRX_STATE_ACTIVE || tm.finishing[trx.ID] {
 		return ErrInvalidTrxState
 	}
 
@@ -457,13 +567,9 @@ func (tm *TransactionManager) RollbackToSavepoint(trx *Transaction, name string)
 	defer tm.mu.Unlock()
 
 	// 检查事务状态
-	if trx.State != common.TRX_STATE_ACTIVE {
+	if trx.State != common.TRX_STATE_ACTIVE || tm.finishing[trx.ID] {
 		return ErrInvalidTrxState
 	}
-	if tm.rollbackInProgress[trx.ID] {
-		return ErrInvalidTrxState
-	}
-
 	// 查找保存点
 	savepoint, exists := trx.Savepoints[name]
 	if !exists {
@@ -472,10 +578,10 @@ func (tm *TransactionManager) RollbackToSavepoint(trx *Transaction, name string)
 
 	logger.Debugf("🔄 Rolling back transaction %d to savepoint '%s' (LSN %d)", trx.ID, name, savepoint.LSN)
 
-	tm.rollbackInProgress[trx.ID] = true
+	tm.finishing[trx.ID] = true
 	tm.activeRollbacks.Add(1)
 	defer func() {
-		delete(tm.rollbackInProgress, trx.ID)
+		delete(tm.finishing, trx.ID)
 		tm.activeRollbacks.Add(-1)
 	}()
 
@@ -512,7 +618,7 @@ func (tm *TransactionManager) ReleaseSavepoint(trx *Transaction, name string) er
 	defer tm.mu.Unlock()
 
 	// 检查事务状态
-	if trx.State != common.TRX_STATE_ACTIVE {
+	if trx.State != common.TRX_STATE_ACTIVE || tm.finishing[trx.ID] {
 		return ErrInvalidTrxState
 	}
 
@@ -549,7 +655,50 @@ func (tm *TransactionManager) createReadView(trxID int64) *formatmvcc.ReadView {
 	}
 
 	// format/mvcc的NewReadView会自动计算lowWaterMark和highWaterMark
-	return formatmvcc.NewReadView(activeIDs, uint64(trxID), uint64(tm.nextTrxID))
+	return formatmvcc.NewReadView(activeIDs, uint64(trxID), uint64(tm.nextTrxID)+1)
+}
+
+// ProtectXA excludes a durable PREPARE or SUSPEND from automatic rollback.
+// Its ID remains active in every new read view until the coordinator resolves it.
+func (tm *TransactionManager) ProtectXA(id int64, protect bool) {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	if t := tm.activeTransactions[id]; t != nil {
+		t.coordinatorOwned = protect
+	}
+}
+
+func (tm *TransactionManager) RecoverXA(id int64) error {
+	return tm.recoverXA(id, false)
+}
+
+func (tm *TransactionManager) recoverXA(id int64, lockOnly bool) error {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	return tm.recoverXALocked(id, lockOnly)
+}
+
+func (tm *TransactionManager) recoverXALocked(id int64, lockOnly bool) error {
+	if id <= 0 {
+		return ErrInvalidTrxState
+	}
+	if current := tm.activeTransactions[id]; current != nil {
+		if !current.coordinatorOwned {
+			return ErrInvalidTrxState
+		}
+		return nil
+	}
+	hasUndo := tm.undoManager.HasClusteredUndo(id)
+	if lockOnly && hasUndo {
+		return fmt.Errorf("lock-only XA transaction %d has undo", id)
+	}
+	if !lockOnly && !hasUndo {
+		return fmt.Errorf("missing prepared undo for transaction %d", id)
+	}
+	now := time.Now()
+	tm.nextTrxID = max(tm.nextTrxID, id)
+	tm.activeTransactions[id] = &Transaction{ID: id, State: TRX_STATE_ACTIVE, IsolationLevel: TRX_ISO_REPEATABLE_READ, StartTime: now, LastActiveTime: now, Savepoints: make(map[string]*Savepoint), coordinatorOwned: true}
+	return nil
 }
 
 // GetTransaction 获取事务对象
@@ -628,7 +777,7 @@ func (tm *TransactionManager) IsVisible(trx *Transaction, version int64) bool {
 		tm.mu.RUnlock()
 
 		// 临时ReadView用于本次判断
-		rv := formatmvcc.NewReadView(activeIDs, uint64(trx.ID), uint64(nextTrxID))
+		rv := formatmvcc.NewReadView(activeIDs, uint64(trx.ID), uint64(nextTrxID)+1)
 		return rv.IsVisible(uint64(version))
 	}
 
@@ -647,20 +796,29 @@ func (tm *TransactionManager) Cleanup() {
 	timeout := tm.defaultTimeout
 	now := time.Now()
 
-	for id, trx := range tm.activeTransactions {
-		if now.Sub(trx.LastActiveTime) > timeout {
-			// 回滚超时事务
+	for _, trx := range tm.activeTransactions {
+		if !trx.coordinatorOwned && now.Sub(trx.LastActiveTime) > timeout {
+			// Only a successful rollback may remove the owner from new read views.
 			tm.rollbackLocked(trx)
-			delete(tm.activeTransactions, id)
 		}
 	}
 }
 
 // Close 关闭事务管理器
 func (tm *TransactionManager) Close() error {
-	// 停止长事务监控
-	tm.StopLongTransactionMonitor()
+	tm.DrainTransactions()
+	return errors.Join(tm.redoManager.Close(), tm.undoManager.Close())
+}
 
+// DrainTransactions runs undo while storage is still available. Keep the WAL
+// open until the buffer pool and its eviction workers have been drained.
+func (tm *TransactionManager) DrainTransactions() {
+	tm.mu.Lock()
+	tm.draining = true
+	tm.ranges.stopWaiting()
+	tm.mu.Unlock()
+	tm.StopLongTransactionMonitor()
+	tm.outcomes.Wait()
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
@@ -671,23 +829,16 @@ func (tm *TransactionManager) Close() error {
 		}
 	}
 
-	// 关闭日志管理器
-	if err := tm.redoManager.Close(); err != nil {
-		return err
-	}
-	if err := tm.undoManager.Close(); err != nil {
-		return err
-	}
-
-	return nil
 }
 
 // StartLongTransactionMonitor 启动长事务监控
 func (tm *TransactionManager) StartLongTransactionMonitor() {
+	tm.monitorMu.Lock()
+	defer tm.monitorMu.Unlock()
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	if tm.monitorRunning {
+	if tm.monitorRunning || tm.draining {
 		return
 	}
 	// StopLongTransactionMonitor closes the previous signal so a subsequent
@@ -697,11 +848,13 @@ func (tm *TransactionManager) StartLongTransactionMonitor() {
 	tm.monitorRunning = true
 	tm.monitorWg.Add(1)
 
-	go tm.longTransactionMonitor()
+	go tm.longTransactionMonitor(tm.longTxnConfig.CheckInterval)
 }
 
 // StopLongTransactionMonitor 停止长事务监控
 func (tm *TransactionManager) StopLongTransactionMonitor() {
+	tm.monitorMu.Lock()
+	defer tm.monitorMu.Unlock()
 	tm.mu.Lock()
 	if !tm.monitorRunning {
 		tm.mu.Unlock()
@@ -715,10 +868,10 @@ func (tm *TransactionManager) StopLongTransactionMonitor() {
 }
 
 // longTransactionMonitor 长事务监控协程
-func (tm *TransactionManager) longTransactionMonitor() {
+func (tm *TransactionManager) longTransactionMonitor(interval time.Duration) {
 	defer tm.monitorWg.Done()
 
-	ticker := time.NewTicker(tm.longTxnConfig.CheckInterval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	for {
@@ -726,6 +879,8 @@ func (tm *TransactionManager) longTransactionMonitor() {
 		case <-ticker.C:
 			tm.checkLongTransactions()
 
+		case <-tm.monitorChanged:
+			ticker.Reset(tm.GetLongTransactionConfig().CheckInterval)
 		case <-tm.stopMonitor:
 			return
 		}
@@ -763,11 +918,14 @@ func (tm *TransactionManager) checkLongTransactions() {
 }
 
 // handleLongTransaction 处理长事务
-func (tm *TransactionManager) handleLongTransaction(trx *Transaction, now time.Time) {
-	duration := now.Sub(trx.StartTime)
-
-	// 读取配置（需要锁保护）
+func (tm *TransactionManager) handleLongTransaction(active *Transaction, now time.Time) {
 	tm.mu.RLock()
+	if active.State != common.TRX_STATE_ACTIVE {
+		tm.mu.RUnlock()
+		return
+	}
+	trx := transactionSnapshot(active, now)
+	duration := trx.Duration
 	criticalThreshold := tm.longTxnConfig.CriticalThreshold
 	maxLockCount := tm.longTxnConfig.MaxLockCount
 	maxUndoLogSize := tm.longTxnConfig.MaxUndoLogSize
@@ -836,7 +994,7 @@ func (tm *TransactionManager) handleLongTransaction(trx *Transaction, now time.T
 	// 自动回滚（如果配置启用且达到严重级别）
 	if autoRollback && level == common.LONG_TXN_LEVEL_CRITICAL {
 		tm.mu.Lock()
-		err := tm.rollbackLocked(trx)
+		err := tm.rollbackLocked(active)
 		tm.mu.Unlock()
 
 		if err == nil {
@@ -861,8 +1019,14 @@ func (tm *TransactionManager) SetLongTransactionConfig(config *LongTransactionCo
 	if config.CriticalThreshold > 0 {
 		tm.longTxnConfig.CriticalThreshold = config.CriticalThreshold
 	}
-	if config.CheckInterval > 0 {
+	if config.CheckInterval > 0 && config.CheckInterval != tm.longTxnConfig.CheckInterval {
 		tm.longTxnConfig.CheckInterval = config.CheckInterval
+		if tm.monitorRunning {
+			select {
+			case tm.monitorChanged <- struct{}{}:
+			default:
+			}
+		}
 	}
 	tm.longTxnConfig.AutoRollback = config.AutoRollback
 	if config.MaxLockCount > 0 {

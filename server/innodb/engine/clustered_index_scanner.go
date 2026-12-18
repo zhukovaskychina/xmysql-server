@@ -14,11 +14,17 @@ type clusteredIndexFullScanner interface {
 	FullScan(ctx context.Context) ([]basic.Row, error)
 }
 
+type clusteredKeyFetcher interface {
+	FetchByStorageKeys(context.Context, map[string]struct{}) ([]basic.Row, error)
+}
+
 type ClusteredIndexScanner struct {
-	btree        basic.BPlusTreeManager
-	tableMeta    *metadata.TableMeta
-	rowsExamined int64
-	vectorLoader vectorLoader
+	rangeLo, rangeHi string
+	candidateKeys    map[string]struct{}
+	btree            basic.BPlusTreeManager
+	tableMeta        *metadata.TableMeta
+	rowsExamined     int64
+	vectorLoader     vectorLoader
 }
 
 // SetVectorLoader resolves basic.OffPageRef values while decoding, so callers
@@ -157,6 +163,14 @@ func scannedRowStorageKey(row basic.Row) interface{} {
 }
 
 func (s *ClusteredIndexScanner) scanRawRows(ctx context.Context) ([]basic.Row, error) {
+	if len(s.candidateKeys) > 0 {
+		if fetcher, ok := s.btree.(clusteredKeyFetcher); ok {
+			return fetcher.FetchByStorageKeys(ctx, s.candidateKeys)
+		}
+	}
+	if s.rangeLo != "" {
+		return s.btree.RangeSearch(ctx, s.rangeLo, s.rangeHi)
+	}
 	if fullScanner, ok := s.btree.(clusteredIndexFullScanner); ok {
 		return fullScanner.FullScan(ctx)
 	}

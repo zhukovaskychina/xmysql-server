@@ -28,9 +28,10 @@ type MiniTransaction struct {
 	createTime time.Time // 创建时间
 
 	// 日志条目
-	logEntries     []RedoLogEntry // Redo日志列表
-	totalSize      int            // 总大小（字节）
-	compressedSize int            // 压缩后大小
+	logEntries          []RedoLogEntry // Redo日志列表
+	maxSize, maxEntries int
+	totalSize           int // 总大小（字节）
+	compressedSize      int // 压缩后大小
 
 	// 状态
 	state      MTRState // MTR状态
@@ -77,6 +78,13 @@ func (mtr *MiniTransaction) AddLogEntry(entry RedoLogEntry) error {
 		return fmt.Errorf("MTR is not active, current state: %d", mtr.state)
 	}
 
+	if len(entry.Data) > 65535 || len(mtr.logEntries) >= 65535 ||
+		(mtr.maxEntries > 0 && len(mtr.logEntries) >= mtr.maxEntries) ||
+		(mtr.maxSize > 0 && mtr.totalSize+entry.Size() > mtr.maxSize) ||
+		uint64(mtr.totalSize+entry.Size()) > 1<<32-1 {
+		return fmt.Errorf("MTR entry or group exceeds configured or wire size limit")
+	}
+	entry.Data = bytes.Clone(entry.Data)
 	// 记录修改的页面
 	mtr.modifiedPages[entry.PageID] = true
 
@@ -130,6 +138,9 @@ func (mtr *MiniTransaction) Commit(startLSN, endLSN uint64) error {
 		return fmt.Errorf("MTR is not in preparing state")
 	}
 
+	if startLSN == 0 || endLSN < startLSN {
+		return fmt.Errorf("invalid MTR LSN range")
+	}
 	mtr.startLSN = startLSN
 	mtr.endLSN = endLSN
 	mtr.state = MTR_STATE_COMMITTED
@@ -143,6 +154,9 @@ func (mtr *MiniTransaction) Abort() {
 	mtr.mu.Lock()
 	defer mtr.mu.Unlock()
 
+	if mtr.state == MTR_STATE_COMMITTED || mtr.state == MTR_STATE_ABORTED {
+		return
+	}
 	mtr.state = MTR_STATE_ABORTED
 	mtr.logEntries = nil
 }
@@ -153,6 +167,13 @@ func (mtr *MiniTransaction) Serialize() ([]byte, error) {
 	mtr.mu.Lock()
 	defer mtr.mu.Unlock()
 
+	return mtr.serializeUnlocked()
+}
+
+func (mtr *MiniTransaction) serializeUnlocked() ([]byte, error) {
+	if len(mtr.operation) > 65535 {
+		return nil, fmt.Errorf("MTR operation too long")
+	}
 	buf := new(bytes.Buffer)
 
 	// 写入MTR头部
@@ -224,13 +245,6 @@ func (mtr *MiniTransaction) Compress() ([]byte, error) {
 	mtr.compressedSize = buf.Len()
 
 	return buf.Bytes(), nil
-}
-
-// serializeUnlocked 序列化（不加锁版本）
-func (mtr *MiniTransaction) serializeUnlocked() ([]byte, error) {
-	mtr.mu.Unlock()
-	defer mtr.mu.Lock()
-	return mtr.Serialize()
 }
 
 // buildFlags 构建标志位
@@ -352,6 +366,8 @@ func (mm *MTRManager) BeginMTR(txID int64) *MiniTransaction {
 
 	// 创建MTR
 	mtr := NewMiniTransaction(mtrID, txID)
+	mtr.maxEntries = mm.config.MaxLogEntries
+	mtr.maxSize = mm.config.MaxMTRSize
 
 	// 加入活跃MTR列表
 	mm.activeMTRs[mtrID] = mtr
@@ -365,35 +381,45 @@ func (mm *MTRManager) BeginMTR(txID int64) *MiniTransaction {
 
 // CommitMTR 提交MTR
 func (mm *MTRManager) CommitMTR(mtr *MiniTransaction, startLSN, endLSN uint64) error {
-	// 准备提交
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+	if mtr == nil || mm.activeMTRs[mtr.mtrID] != mtr || startLSN == 0 || endLSN < startLSN {
+		return fmt.Errorf("invalid MTR owner or LSN range")
+	}
 	if err := mtr.Prepare(); err != nil {
 		return err
 	}
+	return mm.finishLocked(mtr, startLSN, endLSN)
+}
 
-	// 提交
+func (mm *MTRManager) commitPrepared(mtr *MiniTransaction, startLSN, endLSN uint64) error {
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+	if mm.activeMTRs[mtr.mtrID] != mtr {
+		return fmt.Errorf("inactive MTR")
+	}
+	return mm.finishLocked(mtr, startLSN, endLSN)
+}
+func (mm *MTRManager) finishLocked(mtr *MiniTransaction, startLSN, endLSN uint64) error {
 	if err := mtr.Commit(startLSN, endLSN); err != nil {
 		return err
 	}
-
-	// 从活跃列表移除
-	mm.mu.Lock()
 	delete(mm.activeMTRs, mtr.mtrID)
 	mm.stats.ActiveMTRs--
 	mm.stats.CommittedMTRs++
-	mm.mu.Unlock()
-
 	return nil
 }
 
-// AbortMTR 中止MTR
 func (mm *MTRManager) AbortMTR(mtr *MiniTransaction) {
-	mtr.Abort()
-
 	mm.mu.Lock()
+	defer mm.mu.Unlock()
+	if mtr == nil || mm.activeMTRs[mtr.mtrID] != mtr {
+		return
+	}
+	mtr.Abort()
 	delete(mm.activeMTRs, mtr.mtrID)
 	mm.stats.ActiveMTRs--
 	mm.stats.AbortedMTRs++
-	mm.mu.Unlock()
 }
 
 // GetActiveMTRs 获取所有活跃MTR
@@ -435,6 +461,9 @@ func (e *RedoLogEntry) Size() int {
 
 // Serialize 序列化Redo日志条目
 func (e *RedoLogEntry) Serialize() ([]byte, error) {
+	if len(e.Data) > 65535 {
+		return nil, fmt.Errorf("redo payload too large")
+	}
 	buf := new(bytes.Buffer)
 
 	// 写入LSN

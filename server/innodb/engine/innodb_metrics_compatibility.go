@@ -209,6 +209,80 @@ func (e *XMySQLExecutor) executeInformationSchemaInnoDBMetricsSelect(query strin
 		{name: "lock_row_lock_current_waits", subsystem: "lock", count: lockWaitMetricCount, metricType: "status_counter", status: lockWaitMetricStatus, comment: "Number of row locks currently being waited for"},
 		{name: "lock_threads_waiting", subsystem: "lock", count: lockThreadsMetricCount, metricType: "status_counter", status: lockThreadsMetricStatus, comment: "Number of threads currently waiting for row locks"},
 	}
+	if e != nil && e.txManager != nil {
+		s := e.txManager.RangeLockStats()
+		if e.txManager.GetUndoLogManager() != nil && e.txManager.GetRedoLogManager() != nil {
+			hot := e.txManager.HotPipelineStats()
+			add := func(name string, value int64, kind, description string) {
+				metrics = append(metrics, innodbMetricRow{name: "xmysql_hot_" + name, subsystem: "transaction", count: value, metricType: kind, status: "enabled", comment: description})
+			}
+			mem := e.txManager.GetUndoLogManager().HistoryMemory()
+			add("undo_history_bytes", mem.Estimated, "gauge", "Estimated undo directory memory")
+			add("undo_budget_bytes", mem.Budget, "gauge", "Soft undo directory memory budget")
+			add("paired_flushes", int64(hot.PairedFlushes), "counter", "Batch windows shortened by the other WAL stream")
+			wal := e.txManager.GetRedoLogManager().GetStats()
+			add("unified_wal_groups", int64(wal.UnifiedGroups), "counter", "Durable point WAL frames including singleton commits")
+			add("unified_wal_transactions", int64(wal.UnifiedTransactions), "counter", "Transaction decisions in durable point WAL frames")
+			add("overlap_handoffs", int64(hot.OverlapHandoffs), "counter", "Point grants transferred while the previous unified frame awaited publication")
+			add("overlap_prepared", int64(hot.OverlapPrepared), "counter", "Private updates encoded before the previous unified frame was published")
+			add("coalesced_frames", int64(hot.CoalescedFrames), "counter", "Durable unified WAL frames containing multiple prepared batches of one row")
+			add("coalesced_batches", int64(hot.CoalescedBatches), "counter", "Logical batches in durable multi-batch point frames")
+			add("coalesced_transactions", int64(hot.CoalescedTransactions), "counter", "Transactions in durable multi-batch point frames")
+			add("point_depth_limit", int64(hot.PointDepthLimit), "gauge", "Last adaptive target for same-row batches preparing ahead")
+			add("point_depth_peak", int64(hot.PointDepthPeak), "gauge", "Largest number of outstanding predecessor batches at a handoff")
+			add("shared_point_fences", int64(hot.SharedPointFences), "counter", "Same-row chains committed with a shared durability fence")
+			add("shared_point_transactions", int64(hot.SharedPointTransactions), "counter", "Transactions in committed same-row chains")
+			add("shared_undo_groups", int64(hot.SharedUndoGroups), "counter", "Same-row chains with durable grouped undo")
+			add("shared_page_groups", int64(hot.SharedPageGroups), "counter", "Same-row chains published by one physical replacement")
+			add("shared_page_updates", int64(hot.SharedPageUpdates), "counter", "Logical updates covered by shared page groups")
+			add("max_point_chain", int64(hot.MaxPointChain), "gauge", "Largest committed same-row chain since startup")
+			add("point_window_expirations", int64(hot.PointWindowExpirations), "counter", "Same-row collection windows expired waiting for a vote")
+			add("point_window_us", hot.PointWindow.Microseconds(), "gauge", "Last same-row collection budget in microseconds")
+			add("point_batch_limit", int64(hot.PointBatchLimit), "gauge", "Last adaptive same-row batch size limit including its leader")
+			add("point_deadline_trims", int64(hot.PointDeadlineTrims), "counter", "Same-row budgets shortened for a queued lock deadline")
+			add("point_backoffs", int64(hot.PointBackoffs), "counter", "Same-row backoffs after missing a commit vote")
+			add("early_handoffs", int64(hot.EarlyHandoffs), "counter", "Point lock transfers before the commit fence")
+			for _, stage := range []struct {
+				name string
+				stat manager.StageLatency
+			}{
+				{"lock_wait", hot.LockWait}, {"lock_hold", hot.LockHold}, {"undo", hot.Undo}, {"page", hot.Page}, {"journal", hot.Journal}, {"point_collect", hot.PointCollect}, {"queue", hot.Queue}, {"redo", hot.Redo}, {"publish", hot.Publication}, {"commit", hot.Commit},
+			} {
+				add(stage.name+"_count", int64(stage.stat.Count), "counter", "Stage samples since startup")
+				add(stage.name+"_total_us", stage.stat.Total.Microseconds(), "counter", "Accumulated stage latency in microseconds")
+				add(stage.name+"_p99_us", (stage.stat.P99Upper + time.Microsecond - 1).Microseconds(), "gauge", "Upper bound of approximate stage P99 since startup")
+				add(stage.name+"_max_us", stage.stat.Max.Microseconds(), "gauge", "Maximum stage latency in microseconds")
+			}
+		}
+		metrics = append(metrics,
+			innodbMetricRow{name: "xmysql_range_lock_pending", subsystem: "lock", count: int64(s.Pending), metricType: "gauge", status: "enabled", comment: "Transactions currently queued for a range lock"},
+			innodbMetricRow{name: "xmysql_range_lock_waits", subsystem: "lock", count: int64(s.Waits), metricType: "counter", status: "enabled", comment: "Range lock requests queued since startup"},
+			innodbMetricRow{name: "xmysql_range_lock_deadlocks", subsystem: "lock", count: int64(s.Deadlocks), metricType: "counter", status: "enabled", comment: "Range lock deadlocks detected since startup"},
+			innodbMetricRow{name: "xmysql_range_lock_timeouts", subsystem: "lock", count: int64(s.Timeouts), metricType: "counter", status: "enabled", comment: "Queued range locks that timed out since startup"},
+			innodbMetricRow{name: "xmysql_range_lock_canceled", subsystem: "lock", count: int64(s.Canceled), metricType: "counter", status: "enabled", comment: "Queued range locks canceled or rolled back since startup"},
+		)
+	}
+	if e != nil && e.txManager != nil && e.txManager.GetUndoLogManager() != nil {
+		stats := e.txManager.GetUndoLogManager().GetStats()
+		metrics = append(metrics,
+			innodbMetricRow{name: "trx_rseg_history_len", subsystem: "transaction", count: int64(stats.PendingPurge), metricType: "counter", status: "enabled", comment: "Committed transactions retained in undo history"},
+			innodbMetricRow{name: "trx_undo_pages", subsystem: "transaction", count: stats.Pages, metricType: "gauge", status: "enabled", comment: "Page count of the active undo generation"},
+			innodbMetricRow{name: "purge_snapshot_pinned", subsystem: "purge", count: int64(stats.PurgePlan.Pinned), metricType: "gauge", status: "enabled", comment: "Expired transactions held by read views at the last purge selection"},
+			innodbMetricRow{name: "purge_eligible_records", subsystem: "purge", count: int64(stats.PurgePlan.Eligible), metricType: "gauge", status: "enabled", comment: "Undo records eligible at the last purge selection"},
+			innodbMetricRow{name: "purge_worker_limit", subsystem: "purge", count: int64(stats.PurgeWorkers), metricType: "gauge", status: "enabled", comment: "Configured upper bound on table purge workers"},
+			innodbMetricRow{name: "purge_worker_count", subsystem: "purge", count: int64(stats.PurgePlan.Workers), metricType: "gauge", status: "enabled", comment: "Table workers selected for the last purge pass"},
+			innodbMetricRow{name: "purge_batch_size", subsystem: "purge", count: int64(stats.PurgePlan.Batch), metricType: "gauge", status: "enabled", comment: "Records per worker before a voluntary pause"},
+			innodbMetricRow{name: "purge_pause_us", subsystem: "purge", count: int64(stats.PurgePlan.Pause.Microseconds()), metricType: "gauge", status: "enabled", comment: "Requested voluntary pause in microseconds"},
+			innodbMetricRow{name: "purge_io_pressure", subsystem: "purge", count: int64(stats.PurgePlan.Pressure), metricType: "gauge", status: "enabled", comment: "Last purge pressure class: 0 normal, 1 busy, 2 saturated"},
+			innodbMetricRow{name: "purge_sync_latency_us", subsystem: "purge", count: int64(stats.PurgePlan.SyncLatency.Microseconds()), metricType: "gauge", status: "enabled", comment: "Smoothed group durability barrier latency used by the last purge pass"},
+			innodbMetricRow{name: "purge_group_queue", subsystem: "purge", count: int64(stats.PurgePlan.Queued), metricType: "gauge", status: "enabled", comment: "Queued foreground undo requests at the last selection"},
+			innodbMetricRow{name: "purge_throttle_count", subsystem: "purge", count: int64(stats.PurgePauses), metricType: "counter", status: "enabled", comment: "Voluntary purge pauses since startup"},
+			innodbMetricRow{name: "purge_undo_pages_released", subsystem: "purge", count: int64(stats.ReleasedPages), metricType: "counter", status: "enabled", comment: "Undo pages released on recovery and compaction since startup"},
+			innodbMetricRow{name: "purge_blob_pending", subsystem: "purge", count: int64(stats.PendingBlobs), metricType: "gauge", status: "enabled", comment: "Durable BLOB chains awaiting reclaim acknowledgement"},
+			innodbMetricRow{name: "purge_blob_completed", subsystem: "purge", count: int64(stats.FreedBlobs), metricType: "counter", status: "enabled", comment: "BLOB reclaim jobs acknowledged since startup"},
+			innodbMetricRow{name: "purge_undo_compactions", subsystem: "purge", count: int64(stats.Compactions), metricType: "counter", status: "enabled", comment: "Successful undo history file compactions since startup"},
+		)
+	}
 	if e != nil && e.metricsRecorder != nil {
 		_, rolledBack := e.metricsRecorder.TransactionTotals()
 		metrics = append(metrics, innodbMetricRow{
@@ -332,6 +406,19 @@ func (e *XMySQLExecutor) executeInformationSchemaInnoDBMetricsSelect(query strin
 	if e != nil && e.txManager != nil && e.txManager.GetRedoLogManager() != nil {
 		redoManager := e.txManager.GetRedoLogManager()
 		redoStats := redoManager.GetStats()
+		metrics = append(metrics,
+			innodbMetricRow{name: "xmysql_redo_written_lsn", subsystem: "log", count: int64(redoStats.TransactionWrittenLSN), metricType: "value", status: "enabled", comment: "Highest transaction redo LSN written to the file"},
+			innodbMetricRow{name: "xmysql_redo_durable_lsn", subsystem: "log", count: int64(redoStats.TransactionDurableLSN), metricType: "value", status: "enabled", comment: "Highest transaction redo LSN confirmed durable"},
+			innodbMetricRow{name: "xmysql_redo_writes", subsystem: "log", count: int64(redoStats.TransactionWrites), metricType: "status_counter", status: "enabled", comment: "Transaction redo file writes"},
+			innodbMetricRow{name: "xmysql_redo_syncs", subsystem: "log", count: int64(redoStats.TransactionSyncs), metricType: "status_counter", status: "enabled", comment: "Successful transaction redo sync batches"},
+			innodbMetricRow{name: "xmysql_redo_flush_requests", subsystem: "log", count: int64(redoStats.TransactionFlushRequests), metricType: "status_counter", status: "enabled", comment: "Transaction durability fences accepted by the writer"},
+			innodbMetricRow{name: "xmysql_page_checkpoint_lsn", subsystem: "log", count: int64(redoStats.PageCheckpointLSN), metricType: "value", status: "enabled", comment: "Last complete physical redo group retired after tablespace sync"},
+			innodbMetricRow{name: "xmysql_page_durable_lsn", subsystem: "log", count: int64(redoStats.PageDurableLSN), metricType: "value", status: "enabled", comment: "Last synced physical redo LSN"},
+			innodbMetricRow{name: "xmysql_page_delta_groups", subsystem: "log", count: int64(redoStats.PageDeltaGroups), metricType: "status_counter", status: "enabled", comment: "Single-page delta groups appended to physical redo"},
+			innodbMetricRow{name: "xmysql_page_delta_bytes_saved", subsystem: "log", count: int64(redoStats.PageDeltaBytesSaved), metricType: "status_counter", status: "enabled", comment: "Frame bytes saved versus full B+Tree images"},
+			innodbMetricRow{name: "xmysql_page_wal_segments", subsystem: "log", count: int64(redoStats.PageWALSegments), metricType: "value", status: "enabled", comment: "Live physical redo segments in checkpoint order"},
+			innodbMetricRow{name: "xmysql_page_wal_bytes", subsystem: "log", count: redoStats.PageWALBytes, metricType: "value", status: "enabled", comment: "Live physical redo bytes including one logical preamble"},
+		)
 		osLogBytesWritten := e.innoDBRedoLogBytesWritten()
 		for _, definition := range []struct {
 			name    string
@@ -420,7 +507,31 @@ func (e *XMySQLExecutor) executeInformationSchemaInnoDBMetricsSelect(query strin
 			readAhead := informationSchemaBufferPoolStatInt64(stats, "read_ahead")
 			readAheadEvicted := informationSchemaBufferPoolStatInt64(stats, "read_ahead_evicted")
 			pageSize := informationSchemaBufferPageSize(e, 0)
+			for _, item := range []struct{ key, comment string }{
+				{"cleaner_workers", "Configured page cleaner concurrency"},
+				{"cleaner_queued", "Queued page cleaner batches"},
+				{"cleaner_inflight", "Active cleaner write requests"},
+				{"cleaner_adaptive", "Adaptive flushing active on the last pass"},
+				{"cleaner_age_bytes", "Live page WAL frame bytes at the start of the pass"},
+				{"cleaner_redo_rate", "Smoothed page WAL generation in bytes per second"},
+				{"cleaner_dirty_rate", "Smoothed dirty page admissions per second"},
+				{"cleaner_io_rate", "Estimated page writes per second during cleaner I/O"},
+				{"cleaner_target_rate", "Target background page writes per second"},
+			} {
+				metrics = append(metrics, innodbMetricRow{name: "xmysql_buffer_" + item.key, subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, item.key), metricType: "value", comment: item.comment})
+			}
 			metrics = append(metrics,
+				innodbMetricRow{name: "xmysql_btree_dirty_pages", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "tree_dirty_pages"), metricType: "value", comment: "WAL-backed B+Tree pages awaiting writeback"},
+				innodbMetricRow{name: "xmysql_btree_frames_published", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "tree_frames_published"), metricType: "status_counter", comment: "B+Tree after-images published after WAL sync"},
+				innodbMetricRow{name: "xmysql_btree_pages_written", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "tree_pages_written"), metricType: "status_counter", comment: "Successful deferred B+Tree page writes"},
+				innodbMetricRow{name: "xmysql_buffer_pool_instances", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "instances"), metricType: "value", comment: "Independent LRU instances"},
+				innodbMetricRow{name: "xmysql_buffer_cleaner_budget", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "cleaner_budget"), metricType: "value", comment: "Page budget of the latest cleaner pass"},
+				innodbMetricRow{name: "xmysql_buffer_cleaner_batches", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "cleaner_batches"), metricType: "status_counter", comment: "Completed page cleaner batches including partial failures"},
+				innodbMetricRow{name: "xmysql_buffer_cleaner_runs", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "cleaner_runs"), metricType: "status_counter", comment: "Successful contiguous multi-page tree writes"},
+				innodbMetricRow{name: "xmysql_buffer_cleaner_run_pages", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "cleaner_run_pages"), metricType: "status_counter", comment: "Tree pages written in contiguous runs"},
+				innodbMetricRow{name: "xmysql_buffer_cleaner_queue_full", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "cleaner_queue_full"), metricType: "status_counter", comment: "Asynchronous submissions rejected by the queue limit"},
+				innodbMetricRow{name: "xmysql_buffer_cleaner_errors", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "cleaner_errors"), metricType: "status_counter", comment: "Failed page cleaner passes or LRU writes"},
+				innodbMetricRow{name: "xmysql_buffer_cleaner_checkpoints", subsystem: "buffer", count: informationSchemaBufferPoolStatInt64(stats, "cleaner_checkpoints"), metricType: "status_counter", comment: "Completed background page WAL checkpoints"},
 				innodbMetricRow{name: "buffer_pool_pages_total", subsystem: "buffer", count: totalPages, metricType: "value", comment: "Total buffer pool size in pages"},
 				innodbMetricRow{name: "buffer_pool_pages_data", subsystem: "buffer", count: dataPages, metricType: "value", comment: "Buffer pages containing data"},
 				innodbMetricRow{name: "buffer_pool_pages_free", subsystem: "buffer", count: freePages, metricType: "value", comment: "Buffer pages currently free"},

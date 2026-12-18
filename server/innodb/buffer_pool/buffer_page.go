@@ -28,6 +28,7 @@ type BufferPage struct {
 	oldestModification common.LSNT
 	accessTime         uint64
 	modifyCount        uint32
+	flushVersion       uint64
 
 	// 页面内容
 	content []byte
@@ -51,6 +52,7 @@ func (bp *BufferPage) GetContent() []byte {
 func (bp *BufferPage) SetContent(content []byte) {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
+	bp.flushVersion++
 	bp.content = content
 	bp.accessTime = uint64(time.Now().UnixNano())
 }
@@ -67,6 +69,8 @@ func (bp *BufferPage) GetPageNo() uint32 {
 
 // GetLSN 获取LSN
 func (bp *BufferPage) GetLSN() uint64 {
+	bp.mu.RLock()
+	defer bp.mu.RUnlock()
 	return uint64(bp.newestModification)
 }
 
@@ -89,6 +93,7 @@ func (bp *BufferPage) MarkDirty() {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
 	bp.modifyCount++
+	bp.flushVersion++
 	bp.dirty = true
 }
 
@@ -166,10 +171,34 @@ func (bp *BufferPage) Init(spaceID uint32, pageNo uint32, content []byte) {
 func (bp *BufferPage) SetDirty(dirty bool) {
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
+	if dirty {
+		bp.flushVersion++
+	}
 	if dirty && !bp.dirty {
 		bp.modifyCount++
 	}
 	bp.dirty = dirty
+}
+
+// SnapshotForFlush pins a private copy while the WAL and data writes run.
+func (bp *BufferPage) SnapshotForFlush() ([]byte, uint64, bool) {
+	bp.mu.RLock()
+	defer bp.mu.RUnlock()
+	if !bp.dirty {
+		return nil, 0, false
+	}
+	return append([]byte(nil), bp.content...), bp.flushVersion, true
+}
+
+// CompleteFlush must not clear a dirty mark published during I/O.
+func (bp *BufferPage) CompleteFlush(version uint64) bool {
+	bp.mu.Lock()
+	defer bp.mu.Unlock()
+	if version != bp.flushVersion || !bp.dirty {
+		return false
+	}
+	bp.dirty = false
+	return true
 }
 
 // GetModifyCount returns the number of dirty transitions since page load.
@@ -228,13 +257,20 @@ func (bp *BufferPage) IsPinned() bool {
 
 // NewBufferPage creates a new buffer page
 func NewBufferPage(spaceID uint32, pageNo uint32) *BufferPage {
+	return NewBufferPageWithContent(spaceID, pageNo, make([]byte, common.PageSize))
+}
+
+// NewBufferPageWithContent takes ownership of an already encoded page.
+// The caller must not modify the image after publishing it to the cache.
+func NewBufferPageWithContent(spaceID, pageNo uint32, content []byte) *BufferPage {
 	bp := &BufferPage{
-		spaceId:   spaceID,
-		pageNo:    pageNo,
-		pageState: BUF_BLOCK_NOT_USED,
-		flushType: BUF_FLUSH_NONE,
-		iofix:     BUF_IO_NONE,
-		content:   make([]byte, common.PageSize),
+		spaceId:    spaceID,
+		pageNo:     pageNo,
+		pageState:  BUF_BLOCK_NOT_USED,
+		flushType:  BUF_FLUSH_NONE,
+		iofix:      BUF_IO_NONE,
+		content:    content,
+		accessTime: uint64(time.Now().UnixNano()),
 	}
 	return bp
 }

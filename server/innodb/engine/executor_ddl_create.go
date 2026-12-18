@@ -852,26 +852,51 @@ func persistTableStorageIdentity(dataDir string, info *manager.TableStorageInfo)
 		return nil
 	}
 	path := filepath.Join(dataDir, info.SchemaName, info.TableName+".frm")
-	repo := NewFileMetadataRepository(dataDir)
-	raw, err := repo.ReadFile(path)
+	return persistClusteredIdentity(path, info, true)
+}
+
+// The clustered root stays fixed during normal inserts and splits. Never
+// truncate the live .frm on the read or DML path. Keep unrelated JSON values
+// as raw messages so 64-bit metadata does not round through float64.
+func persistClusteredIdentity(path string, info *manager.TableStorageInfo, includeAttachment bool) error {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read table metadata: %w", err)
 	}
-	var definition map[string]interface{}
+	var definition map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &definition); err != nil {
 		return fmt.Errorf("decode table metadata: %w", err)
 	}
-	definition["storage_root_page"] = info.RootPageNo
-	definition["storage_space_id"] = info.SpaceID
-	if strings.TrimSpace(info.TablespaceName) != "" {
-		definition["tablespace_name"] = info.TablespaceName
+	if definition == nil {
+		return fmt.Errorf("empty table metadata for %s", path)
 	}
-	definition["owns_tablespace"] = info.OwnsTablespace
+	changed := false
+	set := func(k, v string) {
+		if string(definition[k]) != v {
+			definition[k] = json.RawMessage(v)
+			changed = true
+		}
+	}
+	set("storage_root_page", strconv.FormatUint(uint64(info.RootPageNo), 10))
+	set("storage_space_id", strconv.FormatUint(uint64(info.SpaceID), 10))
+	if includeAttachment {
+		if strings.TrimSpace(info.TablespaceName) != "" {
+			name, err := json.Marshal(info.TablespaceName)
+			if err != nil {
+				return err
+			}
+			set("tablespace_name", string(name))
+		}
+		set("owns_tablespace", strconv.FormatBool(info.OwnsTablespace))
+	}
+	if !changed {
+		return nil
+	}
 	encoded, err := json.MarshalIndent(definition, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode table metadata: %w", err)
 	}
-	if err := repo.WriteFileAtomic(path, encoded); err != nil {
+	if err := writeMetadataFileAtomic(path, encoded); err != nil {
 		return fmt.Errorf("write table metadata: %w", err)
 	}
 	return nil

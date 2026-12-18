@@ -116,6 +116,23 @@ func ParseForExecution(sql string) (*ParsedStatement, error) {
 	if trimmed == "" {
 		return nil, fmt.Errorf("%w: empty input", ErrInvalidStatement)
 	}
+	// Plain DML cannot be a tablespace, account, view or stored-object
+	// statement. Still run the full grammar and family validation below.
+	if len(trimmed) > 6 && trimmed[6] == ' ' {
+		switch {
+		case strings.EqualFold(trimmed[:6], "select"):
+			return parseExecutionAST(sql, trimmed, StatementFamilySelect)
+		case strings.EqualFold(trimmed[:6], "update"):
+			return parseExecutionAST(sql, trimmed, StatementFamilyUpdate)
+		case strings.EqualFold(trimmed[:6], "insert"):
+			return parseExecutionAST(sql, trimmed, StatementFamilyInsert)
+		case strings.EqualFold(trimmed[:6], "delete"):
+			return parseExecutionAST(sql, trimmed, StatementFamilyDelete)
+		}
+	}
+	if strings.EqualFold(trimmed, "begin") || strings.EqualFold(trimmed, "commit") || strings.EqualFold(trimmed, "rollback") {
+		return parseExecutionAST(sql, trimmed, StatementFamilyTransaction)
+	}
 	if tablespace, matched, tablespaceErr := tryParseTablespaceForExecution(trimmed); matched {
 		if tablespaceErr != nil {
 			return nil, tablespaceErr
@@ -223,6 +240,10 @@ func ParseForExecution(sql string) (*ParsedStatement, error) {
 		return nil, fmt.Errorf("%w: family %s", ErrUnsupportedStatement, family)
 	}
 
+	return parseExecutionAST(sql, trimmed, family)
+}
+
+func parseExecutionAST(sql, trimmed string, family StatementFamily) (*ParsedStatement, error) {
 	stmt, parseErr := Parse(trimmed)
 	if family == StatementFamilySet && parseErr != nil {
 		if setStmt, setErr := parseSetCompatibilityForExecution(trimmed); setErr == nil {

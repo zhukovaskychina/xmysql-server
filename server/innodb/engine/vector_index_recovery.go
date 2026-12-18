@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/binary"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/zhukovaskychina/xmysql-server/logger"
@@ -70,10 +71,26 @@ func (m *VectorIndexManager) recoverIndex(meta VectorIndexMeta) error {
 	if err != nil {
 		return err
 	}
+	// InstallIndex creates a WAL for a new build. During recovery a missing
+	// log must not silently turn into a new, empty one.
+	if _, err := os.Stat(m.walPath(meta.SchemaName, meta.TableName, meta.ColumnName)); err != nil {
+		return fmt.Errorf("check vector WAL: %w", err)
+	}
 	if err := m.InstallIndex(meta, graph); err != nil {
 		return err
 	}
-	return m.replayWAL(meta)
+	if err := m.replayWAL(meta); err != nil {
+		// Never expose a partially replayed graph through Lookup.
+		key := vectorIndexKey(meta.SchemaName, meta.TableName, meta.ColumnName)
+		if managed := m.indexes[key]; managed != nil {
+			if managed.wal != nil {
+				_ = managed.wal.Close()
+			}
+			delete(m.indexes, key)
+		}
+		return err
+	}
+	return nil
 }
 
 func (m *VectorIndexManager) replayWAL(meta VectorIndexMeta) error {
@@ -83,11 +100,18 @@ func (m *VectorIndexManager) replayWAL(meta VectorIndexMeta) error {
 	if managed == nil || managed.wal == nil {
 		return nil
 	}
-	return managed.wal.Replay(func(record vectorindex.WALRecord) error {
+	err := managed.wal.ReplayStrict(func(record vectorindex.WALRecord) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if record.LSN > managed.lsn {
-			managed.lsn = record.LSN
+		if record.LSN != managed.lsn+1 {
+			return fmt.Errorf("unexpected vector WAL LSN %d after %d", record.LSN, managed.lsn)
+		}
+		managed.lsn = record.LSN
+		if record.Type == vectorindex.WALCheckpoint {
+			return nil
+		}
+		if record.Type != vectorindex.WALInsertNode && record.Type != vectorindex.WALTombstone {
+			return fmt.Errorf("unsupported vector WAL type %d", record.Type)
 		}
 		payload := record.Payload
 		if len(payload) < 4 {
@@ -125,6 +149,13 @@ func (m *VectorIndexManager) replayWAL(meta VectorIndexMeta) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if managed.lsn < meta.DurableLSN {
+		return fmt.Errorf("vector WAL ends at %d, expected at least %d", managed.lsn, meta.DurableLSN)
+	}
+	return nil
 }
 
 func (m *VectorIndexManager) sidecarPath(schemaName, tableName, columnName string) string {

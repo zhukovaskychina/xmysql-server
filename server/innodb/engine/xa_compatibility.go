@@ -10,6 +10,7 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server"
 	"github.com/zhukovaskychina/xmysql-server/server/common"
 	innodbcommon "github.com/zhukovaskychina/xmysql-server/server/innodb/common"
+	"github.com/zhukovaskychina/xmysql-server/server/innodb/manager"
 	"github.com/zhukovaskychina/xmysql-server/server/replication"
 )
 
@@ -18,6 +19,10 @@ import (
 // path already records reversible row images in that journal, so the same
 // commit/rollback boundary can be used for a two-phase transaction.
 type xaPreparedTransaction struct {
+	lockOnly          bool
+	ranges            []manager.XAKeyRange
+	rollbackOnly      bool
+	storageID         int64
 	xid               xaIdentifier
 	session           server.MySQLServerSession
 	participants      []server.MySQLServerSession
@@ -30,6 +35,9 @@ type xaPreparedTransaction struct {
 }
 
 type xaSuspendedTransaction struct {
+	lockOnly     bool
+	ranges       []manager.XAKeyRange
+	storageID    int64
 	xid          xaIdentifier
 	state        *sessionTransactionState
 	journalID    string
@@ -85,6 +93,9 @@ func (e *XMySQLExecutor) executeXACompatibility(ctx *ExecutionContext, session s
 				suspended := e.takeSuspendedXA(xid.key(), session)
 				session.SetParamByName("xa_state", "ACTIVE")
 				if suspended != nil {
+					if suspended.storageID != 0 {
+						e.txManager.ProtectXA(suspended.storageID, false)
+					}
 					if err := e.removeSuspendedXAManifest(suspended); err != nil {
 						return true, fmt.Errorf("XAER_RMFAIL: remove suspended XA manifest: %w", err)
 					}
@@ -153,6 +164,7 @@ func (e *XMySQLExecutor) executeXACompatibility(ctx *ExecutionContext, session s
 		}
 		transactionState := e.sessionTransactionState(session)
 		prepared := &xaPreparedTransaction{
+			storageID:         e.xaStorageID(session),
 			xid:               xid,
 			session:           session,
 			participants:      xaParticipantsForSession(session),
@@ -180,6 +192,9 @@ func (e *XMySQLExecutor) executeXACompatibility(ctx *ExecutionContext, session s
 				_ = e.removePreparedXAManifest(prepared)
 				return true, fmt.Errorf("XAER_RMFAIL: append native XA PREPARE: %w", err)
 			}
+		}
+		if prepared.storageID != 0 {
+			e.txManager.ProtectXA(prepared.storageID, true)
 		}
 		e.xaPrepared[xid.key()] = prepared
 		session.SetParamByName("xa_state", "PREPARED")
@@ -293,8 +308,28 @@ func (e *XMySQLExecutor) finishPreparedXATransaction(prepared *xaPreparedTransac
 	if prepared == nil {
 		return fmt.Errorf("invalid prepared XA transaction")
 	}
+	if prepared.storageID != 0 {
+		if prepared.rollbackOnly && !rollback {
+			return fmt.Errorf("XA rollback is already durable")
+		}
+		if rollback && !prepared.rollbackOnly {
+			committed, err := e.storageTransactionCommitted(prepared.storageID)
+			if err != nil {
+				return err
+			}
+			if committed {
+				return fmt.Errorf("XA storage commit is already durable")
+			}
+			if err = recordXARollback(prepared); err != nil {
+				return err
+			}
+		}
+	}
 	session := prepared.session
 	if session == nil {
+		if err := e.resolveXAStorage(prepared.storageID, rollback); err != nil {
+			return err
+		}
 		if rollback {
 			dml, err := e.newStorageIntegratedDMLExecutor()
 			if err != nil {
@@ -307,6 +342,9 @@ func (e *XMySQLExecutor) finishPreparedXATransaction(prepared *xaPreparedTransac
 			}
 			for index := len(prepared.changes) - 1; index >= 0; index-- {
 				change := prepared.changes[index]
+				if change.physical {
+					continue
+				}
 				schemaName, tableName, ok := strings.Cut(change.tableName, ".")
 				if !ok {
 					return fmt.Errorf("invalid prepared XA table %q", change.tableName)
@@ -320,11 +358,12 @@ func (e *XMySQLExecutor) finishPreparedXATransaction(prepared *xaPreparedTransac
 					return fmt.Errorf("rollback prepared XA transaction: %w", err)
 				}
 			}
-		} else if prepared.preparedAtPrepare && e.nativeXAReplicationEnabled() {
+		}
+		if prepared.preparedAtPrepare && e.nativeXAReplicationEnabled() {
 			if err := e.appendPreparedXATerminal(prepared, rollback); err != nil {
 				return err
 			}
-		} else if len(prepared.statements) > 0 {
+		} else if !rollback && len(prepared.statements) > 0 {
 			if e.replicationCommitTransactionHookWithID != nil {
 				if err := e.replicationCommitTransactionHookWithID(prepared.xid.key(), replicationRowsFromTransactionChanges(prepared.changes), prepared.statements); err != nil {
 					return err
@@ -441,6 +480,7 @@ func (e *XMySQLExecutor) rememberSuspendedXA(xid xaIdentifier, session server.My
 		participants = []server.MySQLServerSession{session}
 	}
 	suspended := &xaSuspendedTransaction{
+		storageID:    e.xaStorageID(session),
 		xid:          xid,
 		state:        e.sessionTransactionState(session),
 		journalID:    e.transactionJournalID(session),
@@ -452,6 +492,9 @@ func (e *XMySQLExecutor) rememberSuspendedXA(xid xaIdentifier, session server.My
 	e.lockXAMutex(session)
 	if e.xaSuspended == nil {
 		e.xaSuspended = make(map[string]*xaSuspendedTransaction)
+	}
+	if suspended.storageID != 0 {
+		e.txManager.ProtectXA(suspended.storageID, true)
 	}
 	e.xaSuspended[xid.key()] = suspended
 	e.unlockXAMutex()
@@ -492,6 +535,9 @@ func (e *XMySQLExecutor) attachSuspendedXA(suspended *xaSuspendedTransaction, se
 	}
 	participants := append([]server.MySQLServerSession(nil), suspended.participants...)
 	participants = appendXASession(participants, session)
+	if err := e.resumeXAStorage(suspended, participants, session); err != nil {
+		return err
+	}
 	for _, participant := range participants {
 		if participant == nil {
 			continue

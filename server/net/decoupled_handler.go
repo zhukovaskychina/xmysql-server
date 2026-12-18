@@ -2214,7 +2214,13 @@ func (h *DecoupledMySQLMessageHandler) populatePreparedResultMetadata(session Se
 		return
 	}
 	params := make([]interface{}, strings.Count(stmt.SQL, "?"))
-	metadataSQL := protocol.BindPreparedSQL(stmt.SQL, params)
+	metadataSQL := stmt.Bind(params)
+	if selectStmt, err := sqlparser.Parse(metadataSQL); err == nil {
+		if s, ok := selectStmt.(*sqlparser.Select); ok && s.Lock != "" {
+			s.Lock = ""
+			metadataSQL = sqlparser.String(s)
+		}
+	}
 	result, err := h.executePreparedQueryResult(session, currentMysqlSession, metadataSQL)
 	if err != nil || result == nil || len(result.Columns) == 0 {
 		return
@@ -2336,7 +2342,12 @@ func (h *DecoupledMySQLMessageHandler) handleComStmtExecute(session Session, cur
 		}
 	}
 	stmt.LastParamTypes = typeBlock
-	boundSQL := protocol.BindPreparedSQL(stmt.SQL, params)
+	boundSQL := stmt.Bind(params)
+	if point := stmt.BoundPoint(boundSQL); point != nil && currentMysqlSession != nil && *currentMysqlSession != nil {
+		sess := *currentMysqlSession
+		sess.SetParamByName(sqlparser.BoundPointSessionKey, point)
+		defer sess.SetParamByName(sqlparser.BoundPointSessionKey, nil)
+	}
 	if restrictedErr := h.rejectExpiredPasswordQuery(session, boundSQL); restrictedErr != nil {
 		executionFailed = true
 		return h.sendGoErrorResponse(session, restrictedErr)

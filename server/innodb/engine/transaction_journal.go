@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"hash/maphash"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +20,8 @@ import (
 )
 
 type durableTransactionChange struct {
+	UndoLSN              uint64                  `json:"undo_lsn,omitempty"`
+	ClusteredUndo        bool                    `json:"clustered_undo,omitempty"`
 	RecordType           string                  `json:"record_type,omitempty"`
 	TransactionID        string                  `json:"transaction_id,omitempty"`
 	StorageTransactionID int64                   `json:"storage_transaction_id,omitempty"`
@@ -35,10 +38,58 @@ type durableTransactionChange struct {
 
 const replicationCommitJournalRecordType = "replication_commit"
 
-var (
-	transactionJournalMu    sync.Mutex
-	transactionJournalFiles = make(map[string]*os.File)
-)
+// A file's append, durability fence and removal must be serialized, but an
+// unrelated session can issue its own fsync while the device is busy.
+type journalShard struct {
+	sync.Mutex
+	files map[string]*activeJournal
+}
+type activeJournal struct {
+	*os.File
+	dirty bool
+}
+
+func (j *activeJournal) Write(b []byte) (int, error) {
+	j.dirty = true
+	return j.File.Write(b)
+}
+func (j *activeJournal) Sync() error {
+	if !j.dirty {
+		return nil
+	}
+	if err := j.File.Sync(); err != nil {
+		return err
+	}
+	j.dirty = false
+	return nil
+}
+
+var journalShards [64]journalShard
+var journalSeed = maphash.MakeSeed()
+
+func journalShardFor(path string) *journalShard {
+	return &journalShards[maphash.String(journalSeed, path)%uint64(len(journalShards))]
+}
+
+// Called under the shard lock. A live handle already contains JSONL.
+func (s *journalShard) open(path string) (*activeJournal, error) {
+	if f := s.files[path]; f != nil {
+		return f, nil
+	}
+	if err := migrateArrayJournalToJSONL(path); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return nil, err
+	}
+	if s.files == nil {
+		s.files = make(map[string]*activeJournal)
+	}
+	j := &activeJournal{File: f, dirty: true}
+	s.files[path] = j
+	return j, nil
+}
 
 func transactionJournalPath(dataDir, sessionID string) string {
 	clean := strings.NewReplacer("/", "_", "\\", "_", ":", "_", " ", "_").Replace(sessionID)
@@ -134,18 +185,12 @@ func (e *XMySQLExecutor) persistTransactionCommitRecord(journalID, transactionID
 		return err
 	}
 
-	transactionJournalMu.Lock()
-	defer transactionJournalMu.Unlock()
-	if err := migrateArrayJournalToJSONL(path); err != nil {
+	shard := journalShardFor(path)
+	shard.Lock()
+	defer shard.Unlock()
+	file, err := shard.open(path)
+	if err != nil {
 		return err
-	}
-	file := transactionJournalFiles[path]
-	if file == nil {
-		file, err = os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-		if err != nil {
-			return err
-		}
-		transactionJournalFiles[path] = file
 	}
 	_, err = file.Write(append(raw, '\n'))
 	return err
@@ -155,6 +200,7 @@ func durableChanges(changes []transactionDMLChange) []durableTransactionChange {
 	result := make([]durableTransactionChange, 0, len(changes))
 	for _, change := range changes {
 		result = append(result, durableTransactionChange{
+			ClusteredUndo: change.physical, UndoLSN: change.undoLSN,
 			TableName: change.tableName, Kind: change.kind, RowID: change.rowID,
 			StorageKey: change.storageKey, NewStorageKey: change.newStorageKey,
 			ColumnTypes: cloneStringMap(change.columnTypes),
@@ -191,6 +237,13 @@ func (e *XMySQLExecutor) persistTransactionJournal(session server.MySQLServerSes
 	if e == nil || len(changes) == 0 {
 		return nil
 	}
+	// Recovery never runs logical inverse DML for a ClusteredUndo image.
+	// The physical undo and redo streams also cover a crash before COMMIT.
+	// Avoid creating a second file only for standalone local updates.
+	// Replication still needs its statements and XA needs its branch identity.
+	if e.physicalUpdateJournalSufficient(session, changes) {
+		return nil
+	}
 	path := transactionJournalPath(e.getDataDir(), e.transactionJournalID(session))
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
@@ -199,43 +252,50 @@ func (e *XMySQLExecutor) persistTransactionJournal(session server.MySQLServerSes
 	journalChanges := durableChanges(changes)
 	transactionID, storageTransactionID, statements := e.transactionJournalMetadata(session)
 	for index := range journalChanges {
+		journalChanges[index].ClusteredUndo = changes[index].physical
 		journalChanges[index].TransactionID = transactionID
 		journalChanges[index].StorageTransactionID = storageTransactionID
 		journalChanges[index].Statements = append([]replication.Statement(nil), statements...)
 	}
 
-	transactionJournalMu.Lock()
-	if err := migrateArrayJournalToJSONL(path); err != nil {
-		transactionJournalMu.Unlock()
+	var batch bytes.Buffer
+	enc := json.NewEncoder(&batch)
+	for _, change := range journalChanges {
+		if err := enc.Encode(change); err != nil {
+			return err
+		}
+	}
+	shard := journalShardFor(path)
+	shard.Lock()
+	defer shard.Unlock()
+	file, err := shard.open(path)
+	if err != nil {
 		return err
 	}
-	file := transactionJournalFiles[path]
-	if file == nil {
-		var err error
-		file, err = os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-		if err != nil {
-			transactionJournalMu.Unlock()
-			return err
-		}
-		transactionJournalFiles[path] = file
+	_, err = file.Write(batch.Bytes())
+	return err
+}
+
+func (e *XMySQLExecutor) physicalUpdateJournalSufficient(session server.MySQLServerSession, changes []transactionDMLChange) bool {
+	if session == nil || e.txManager == nil || e.replicationControl().CommitPublishEnabled() ||
+		sessionBoolParam(session, "replication_replay") {
+		return false
 	}
-	for _, change := range journalChanges {
-		raw, marshalErr := json.Marshal(change)
-		if marshalErr != nil {
-			transactionJournalMu.Unlock()
-			return marshalErr
-		}
-		if _, err := file.Write(append(raw, '\n')); err != nil {
-			transactionJournalMu.Unlock()
-			return err
+	for _, name := range []string{"replication_transaction_id", "xa_xid"} {
+		if v := session.GetParamByName(name); v != nil && strings.TrimSpace(fmt.Sprint(v)) != "" {
+			return false
 		}
 	}
-	// Each change is an independently appended, closed record. The storage
-	// engine's WAL/checkpoint path remains responsible for durable page data;
-	// avoiding an fsync per prepared batch row prevents transaction journaling
-	// from turning a 5,000-row batch into thousands of synchronous flushes.
-	transactionJournalMu.Unlock()
-	return nil
+	txn, _ := session.GetParamByName(clientStorageTransactionContextKey).(*StorageTransactionContext)
+	if txn == nil || txn.RealTransaction == nil || txn.RealTransaction.ID <= 0 || txn.RealTransaction.ID != int64(txn.TransactionID) {
+		return false
+	}
+	for _, c := range changes {
+		if !c.physical || c.undoLSN == 0 || c.kind != "update" {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *XMySQLExecutor) transactionJournalMetadata(session server.MySQLServerSession) (string, int64, []replication.Statement) {
@@ -345,9 +405,10 @@ func (e *XMySQLExecutor) syncTransactionJournalID(journalID string) error {
 		}
 	}
 	path := transactionJournalPath(e.getDataDir(), journalID)
-	transactionJournalMu.Lock()
-	defer transactionJournalMu.Unlock()
-	if file := transactionJournalFiles[path]; file != nil {
+	shard := journalShardFor(path)
+	shard.Lock()
+	defer shard.Unlock()
+	if file := shard.files[path]; file != nil {
 		return file.Sync()
 	}
 	return nil
@@ -358,14 +419,15 @@ func (e *XMySQLExecutor) clearTransactionJournalID(journalID string) {
 		return
 	}
 	path := transactionJournalPath(e.getDataDir(), journalID)
-	transactionJournalMu.Lock()
-	if file := transactionJournalFiles[path]; file != nil {
+	shard := journalShardFor(path)
+	shard.Lock()
+	defer shard.Unlock()
+	if file := shard.files[path]; file != nil {
 		_ = file.Sync()
 		_ = file.Close()
-		delete(transactionJournalFiles, path)
+		delete(shard.files, path)
 	}
 	_ = os.Remove(path)
-	transactionJournalMu.Unlock()
 }
 
 // closeTransactionJournals closes active journal handles without removing
@@ -377,15 +439,18 @@ func (e *XMySQLExecutor) closeTransactionJournals() {
 		return
 	}
 	activeDir := filepath.Clean(filepath.Join(e.getDataDir(), "transactions", "active"))
-	transactionJournalMu.Lock()
-	defer transactionJournalMu.Unlock()
-	for path, file := range transactionJournalFiles {
-		if filepath.Clean(filepath.Dir(path)) != activeDir {
-			continue
+	for i := range journalShards {
+		shard := &journalShards[i]
+		shard.Lock()
+		for path, file := range shard.files {
+			if filepath.Clean(filepath.Dir(path)) != activeDir {
+				continue
+			}
+			_ = file.Sync()
+			_ = file.Close()
+			delete(shard.files, path)
 		}
-		_ = file.Sync()
-		_ = file.Close()
-		delete(transactionJournalFiles, path)
+		shard.Unlock()
 	}
 }
 
@@ -468,6 +533,9 @@ func (e *XMySQLExecutor) RecoverOrphanedTransactions() error {
 			}
 		}
 		for i := len(changes) - 1; i >= 0; i-- {
+			if changes[i].ClusteredUndo {
+				continue
+			}
 			changes[i].Before = normalizeJournalRow(changes[i].Before)
 			changes[i].After = normalizeJournalRow(changes[i].After)
 			schemaName, tableName, ok := strings.Cut(changes[i].TableName, ".")

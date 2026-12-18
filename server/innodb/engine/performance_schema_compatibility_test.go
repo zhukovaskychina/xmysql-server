@@ -25,6 +25,15 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/replication"
 )
 
+// A process-wide recorder accumulates events across repeated runs of the
+// same test. Give assertions about lifetime totals a fresh observation period.
+func newStatementAccountingExecutor(t *testing.T) *XMySQLEngine {
+	t.Helper()
+	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor.QueryExecutor.metricsRecorder = metrics.NewRuntimeRecorder(metrics.NewRegistry())
+	return executor
+}
+
 func enableAllPerformanceSchemaConsumersForTest(t *testing.T, executor *XMySQLEngine) {
 	t.Helper()
 	executor.QueryExecutor.performanceSchemaMu.Lock()
@@ -156,7 +165,7 @@ func TestPerformanceSchemaStatementsExposeLiveQueryMetrics(t *testing.T) {
 }
 
 func TestPerformanceSchemaStatementAccountingUsesExecutionResults(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	mustExecSQL(t, executor, "", "create database accounting_app")
 	mustExecSQL(t, executor, "accounting_app", "create table counters (id int primary key)")
 
@@ -198,7 +207,7 @@ func TestPerformanceSchemaStatementAccountingUsesExecutionResults(t *testing.T) 
 }
 
 func TestPerformanceSchemaStatementDigestUsesMySQL84ShapeAndAggregatesHistory(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	executor.QueryExecutor.metricsRecorder.RecordStatementWithThreadIDAndIdentityAndAccounting(
 		71, "digest_user", "digest_host", "digest_app",
 		"select * from digest_app.docs where id = 1", "SELECT", "ok", 2*time.Millisecond, 2, 3, 1,
@@ -248,7 +257,7 @@ func TestPerformanceSchemaStatementDigestUsesMySQL84ShapeAndAggregatesHistory(t 
 }
 
 func TestPerformanceSchemaStatementDigestUsesObservedLatencyQuantiles(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	for latencyMS := 1; latencyMS <= 100; latencyMS++ {
 		executor.QueryExecutor.metricsRecorder.RecordStatementWithThreadIDAndIdentityAndAccounting(
 			73, "quantile_user", "quantile_host", "quantile_app",
@@ -268,7 +277,7 @@ func TestPerformanceSchemaStatementDigestUsesObservedLatencyQuantiles(t *testing
 }
 
 func TestPerformanceSchemaStatementSummaryUsesMySQL84AccountingColumns(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	executor.QueryExecutor.metricsRecorder.RecordStatementWithThreadIDAndIdentityAndAccounting(
 		72, "summary_user", "summary_host", "summary_app", "select 1", "ACCOUNTING_TEST", "ok", time.Millisecond, 2, 3, 4,
 	)
@@ -330,7 +339,7 @@ func TestPerformanceSchemaStatementMemoryColumnsUseRuntimeInstrument(t *testing.
 }
 
 func TestPerformanceSchemaStatementSummaryRetainsLifetimeTotalsBeyondHistory(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	const executions = 300
 	for i := 0; i < executions; i++ {
 		executor.QueryExecutor.metricsRecorder.RecordStatementWithThreadIDAndIdentityAndAccountingWithRowsExaminedAndScan(
@@ -359,7 +368,7 @@ func TestPerformanceSchemaStatementSummaryRetainsLifetimeTotalsBeyondHistory(t *
 }
 
 func TestPerformanceSchemaStatementDigestRetainsLifetimeTotalsBeyondHistory(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	const executions = 300
 	for i := 0; i < executions; i++ {
 		executor.QueryExecutor.metricsRecorder.RecordStatementWithThreadIDAndIdentityAndAccountingWithRowsExaminedAndScan(
@@ -621,7 +630,7 @@ func TestPerformanceSchemaTransactionSummaryIdentityFilters(t *testing.T) {
 }
 
 func TestPerformanceSchemaStatementSummaryIdentityFilters(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	executor.QueryExecutor.metricsRecorder.RecordStatementWithThreadIDAndIdentityAndAccounting(
 		870, "statement_filter_user", "statement-filter.example", "statement_filter_app",
 		"select 870", "SELECT", "ok", time.Millisecond, 0, 1, 0,
@@ -1318,7 +1327,7 @@ func TestPerformanceSchemaStatementHistoryProjectsOfficialEventFields(t *testing
 }
 
 func TestPerformanceSchemaStatementHistoryProjectsRowsExaminedFromClusteredScan(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	enableAllPerformanceSchemaConsumersForTest(t, executor)
 	mustExecSQL(t, executor, "", "create database scan_app")
 	mustExecSQL(t, executor, "scan_app", "create table scan_rows (id int primary key, label varchar(20))")
@@ -1342,7 +1351,7 @@ func TestPerformanceSchemaStatementHistoryProjectsRowsExaminedFromClusteredScan(
 }
 
 func TestPerformanceSchemaStatementHistoryProjectsNoIndexUsedFromTableScan(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	enableAllPerformanceSchemaConsumersForTest(t, executor)
 	mustExecSQL(t, executor, "", "create database no_index_app")
 	mustExecSQL(t, executor, "no_index_app", "create table scan_rows (id int primary key, label varchar(20))")
@@ -1366,7 +1375,7 @@ func TestPerformanceSchemaStatementHistoryProjectsNoIndexUsedFromTableScan(t *te
 }
 
 func TestPerformanceSchemaStatementHistoryProjectsSortRowsFromOrderBy(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	enableAllPerformanceSchemaConsumersForTest(t, executor)
 	mustExecSQL(t, executor, "", "create database sort_rows_app")
 	mustExecSQL(t, executor, "sort_rows_app", "create table ordered_rows (id int primary key, label varchar(20))")
@@ -1391,7 +1400,7 @@ func TestPerformanceSchemaStatementHistoryProjectsSortRowsFromOrderBy(t *testing
 }
 
 func TestPerformanceSchemaStatementHistoryProjectsRangeCounters(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	enableAllPerformanceSchemaConsumersForTest(t, executor)
 	mustExecSQL(t, executor, "", "create database sort_range_app")
 	mustExecSQL(t, executor, "sort_range_app", "create table ranged_rows (id int primary key, price int, index idx_price (price))")
@@ -1416,7 +1425,7 @@ func TestPerformanceSchemaStatementHistoryProjectsRangeCounters(t *testing.T) {
 }
 
 func TestPerformanceSchemaStatementHistoryProjectsJoinCounters(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	enableAllPerformanceSchemaConsumersForTest(t, executor)
 	mustExecSQL(t, executor, "", "create database join_stats_app")
 	mustExecSQL(t, executor, "join_stats_app", "create table join_left (id int primary key, label varchar(20))")
@@ -6617,7 +6626,7 @@ func TestPerformanceSchemaSessionRuntimeViewsExposeVariablesAndUserVariables(t *
 }
 
 func TestPerformanceSchemaSessionStatusRetainsLifetimeCommandTotalsBeyondHistory(t *testing.T) {
-	executor := newTestStorageIntegratedExecutor(t, t.TempDir())
+	executor := newStatementAccountingExecutor(t)
 	session := newTestMySQLSession()
 	session.SetParamByName("connection_id", int64(815))
 	session.SetParamByName("user", "status_lifetime_user")

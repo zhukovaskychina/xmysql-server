@@ -1780,12 +1780,7 @@ func (e *XMySQLExecutor) recordPerformanceSchemaTransactionHistory(session serve
 	e.performanceSchemaMu.Lock()
 	transactionHistoryLimit := e.performanceSchemaTransactionHistoryLimit
 	transactionHistoryLongLimit := e.performanceSchemaTransactionHistoryLongLimit
-	// Summary consumers need instance-lifetime totals; only the dedicated
-	// history-long slice below is bounded to the Performance Schema history
-	// window.
-	e.performanceSchemaTransactionSummarySequence++
-	event.Sequence = e.performanceSchemaTransactionSummarySequence
-	e.performanceSchemaTransactionSummaries = append(e.performanceSchemaTransactionSummaries, event)
+	e.observeTransactionLocked(threadID, event, accessMode)
 	if keepLongHistory && transactionHistoryLongLimit > 0 {
 		if len(e.performanceSchemaTransactionHistoryLong) >= transactionHistoryLongLimit {
 			e.performanceSchemaTransactionHistoryLong = e.performanceSchemaTransactionHistoryLong[1:]
@@ -1810,46 +1805,6 @@ func (e *XMySQLExecutor) recordPerformanceSchemaTransactionHistory(session serve
 		events = append(events, event)
 		session.SetParamByName("performance_schema_transaction_history", events)
 	}
-}
-
-func performanceSchemaTransactionSummaryIdentityKey(event performanceSchemaTransactionEvent) string {
-	threadID := int64(0)
-	if len(event.Row) > 0 {
-		threadID = int64Param(event.Row[0])
-	}
-	return fmt.Sprintf("%d\x00%s\x00%s", threadID, event.User, event.Host)
-}
-
-func (e *XMySQLExecutor) resetPerformanceSchemaTransactionSummaries() {
-	if e == nil {
-		return
-	}
-	e.performanceSchemaMu.Lock()
-	defer e.performanceSchemaMu.Unlock()
-	identities := make(map[string]performanceSchemaTransactionEvent)
-	for _, event := range e.performanceSchemaTransactionSummaryReset {
-		identities[performanceSchemaTransactionSummaryIdentityKey(event)] = event
-	}
-	for _, event := range e.performanceSchemaTransactionSummaries {
-		identities[performanceSchemaTransactionSummaryIdentityKey(event)] = event
-	}
-	e.performanceSchemaTransactionSummaries = nil
-	e.performanceSchemaTransactionSummaryReset = e.performanceSchemaTransactionSummaryReset[:0]
-	for _, event := range identities {
-		e.performanceSchemaTransactionSummaryReset = append(e.performanceSchemaTransactionSummaryReset, event)
-	}
-}
-
-func (e *XMySQLExecutor) resetPerformanceSchemaTransactionSummaryDimension(dimension string) {
-	if e == nil || dimension == "global" {
-		return
-	}
-	e.performanceSchemaMu.Lock()
-	if e.performanceSchemaTransactionSummaryDimensionReset == nil {
-		e.performanceSchemaTransactionSummaryDimensionReset = make(map[string]uint64)
-	}
-	e.performanceSchemaTransactionSummaryDimensionReset[dimension] = e.performanceSchemaTransactionSummarySequence
-	e.performanceSchemaMu.Unlock()
 }
 
 func (e *XMySQLExecutor) resetPerformanceSchemaTransactionHistory(long bool) {
@@ -5395,10 +5350,17 @@ func performanceSchemaSummaryNullFilterMatches(query, column string, valueIsNull
 }
 
 func (e *XMySQLExecutor) performanceSchemaWaitEdges() []manager.WaitEdge {
-	if e == nil || e.lockManager == nil {
+	if e == nil {
 		return nil
 	}
-	return e.lockManager.WaitGraphSnapshot()
+	var edges []manager.WaitEdge
+	if e.lockManager != nil {
+		edges = e.lockManager.WaitGraphSnapshot()
+	}
+	if e.txManager != nil {
+		edges = append(edges, e.txManager.RangeWaitEdges()...)
+	}
+	return edges
 }
 
 func (e *XMySQLExecutor) performanceSchemaMetadataWaitEdges() []MetadataLockWaitEdge {
@@ -6369,10 +6331,19 @@ func performanceSchemaLockMode(lockType manager.LockType, mode manager.LockMode)
 	if mode == manager.LOCK_MODE_TABLE {
 		return "EXCLUSIVE"
 	}
+	label := "X"
 	if lockType == manager.LOCK_S {
-		return "S"
+		label = "S"
 	}
-	return "X"
+	switch mode {
+	case manager.LOCK_MODE_GAP:
+		return label + ",GAP"
+	case manager.LOCK_MODE_INSERT_INTENTION:
+		return label + ",GAP,INSERT_INTENTION"
+	case manager.LOCK_MODE_NEXT_KEY:
+		return label + ",NEXT_KEY"
+	}
+	return label
 }
 
 // executePerformanceSchemaShowProcesslist projects the Performance Schema

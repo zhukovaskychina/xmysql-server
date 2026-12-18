@@ -1,12 +1,13 @@
 package ibd
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"hash/crc32"
 	"os"
 	"path/filepath"
-	"strings"
+	"sort"
 	"sync"
 )
 
@@ -21,9 +22,16 @@ const (
 // writes the real tablespace page. A torn page in the .ibd file can be
 // replaced from this copy after a crash.
 type Doublewrite struct {
-	mu   sync.Mutex
-	file *os.File
-	next uint32
+	barrier   sync.RWMutex
+	admit     chan struct{}
+	group     slotQueue
+	syncSlots func() error
+	failure   error
+	mu        sync.Mutex
+	file      *os.File
+	next      uint32
+	sequence  uint32
+	pins      [doublewriteSlots]sync.Mutex
 }
 
 var (
@@ -75,7 +83,11 @@ func EnableDoublewrite(dataDir string) (*Doublewrite, error) {
 		_ = file.Close()
 		return nil, err
 	}
-	dw := &Doublewrite{file: file}
+	dw := &Doublewrite{file: file, admit: make(chan struct{}, doublewriteSlots)}
+	if _, err := dw.readSlots(); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
 	doublewriteMu.Lock()
 	previous := doublewrites[dataDir]
 	doublewrites[dataDir] = dw
@@ -126,45 +138,222 @@ func LookupDoublewrite(filePath string) *Doublewrite {
 // Protect fsyncs a full page image before the tablespace write. The copy is
 // the recovery source when the following .ibd write is torn.
 func (d *Doublewrite) Protect(spaceID, pageNo uint32, filePath string, page []byte) error {
-	if d == nil || d.file == nil {
-		return fmt.Errorf("doublewrite buffer is not open")
+	release, err := d.protectUntilSynced(spaceID, pageNo, filePath, page)
+	if err == nil {
+		release()
+	}
+	return err
+}
+
+// A slot may not be reused while its tablespace write is still outstanding.
+// Lock order is d.mu then pin. Releasing a pin never needs d.mu.
+func (d *Doublewrite) protectUntilSynced(spaceID, pageNo uint32, filePath string, page []byte) (func(), error) {
+	epoch, err := readEpoch(filePath)
+	if err != nil {
+		return nil, err
 	}
 	if len(page) != PageSize {
-		return fmt.Errorf("doublewrite page size %d", len(page))
+		return nil, fmt.Errorf("doublewrite page size %d", len(page))
 	}
-	pathBytes := []byte(filePath)
-	if len(pathBytes) > doublewritePathLen {
-		return fmt.Errorf("doublewrite path is longer than %d bytes", doublewritePathLen)
-	}
-	slot := make([]byte, doublewriteSlotSize())
-	binary.LittleEndian.PutUint32(slot[0:], 1)
-	binary.LittleEndian.PutUint32(slot[4:], spaceID)
-	binary.LittleEndian.PutUint32(slot[8:], pageNo)
-	binary.LittleEndian.PutUint32(slot[12:], uint32(len(pathBytes)))
-	copy(slot[16:16+doublewritePathLen], pathBytes)
-	pageAt := 16 + doublewritePathLen
-	copy(slot[pageAt:pageAt+PageSize], page)
-	binary.LittleEndian.PutUint32(slot[pageAt+PageSize:], crc32.ChecksumIEEE(page))
+	return d.protectRun(spaceID, pageNo, filePath, page, epoch)
+}
 
+// Keep the single-page slot layout and sequence numbers. Hold all pins until
+// the data file has been synced, even when the reservation wraps the ring.
+func (d *Doublewrite) protectRun(spaceID, first uint32, filePath string, data []byte, epoch uint64) (func(), error) {
+	return d.protectPages(spaceID, first, nil, filePath, data, epoch)
+}
+
+// Protect noncontiguous page numbers with one ordered reservation. The
+// caller owns each target page latch through the data-file sync.
+func (d *Doublewrite) protectPages(spaceID, first uint32, numbers []uint32, filePath string, data []byte, epoch uint64) (func(), error) {
+	if d == nil {
+		return nil, fmt.Errorf("doublewrite buffer is not open")
+	}
+	n := len(data) / PageSize
+	if n < 1 || n > doublewriteSlots || len(data)%PageSize != 0 || (numbers != nil && len(numbers) != n) {
+		return nil, fmt.Errorf("invalid doublewrite run size %d", len(data))
+	}
+	if len(filePath) == 0 || len(filePath) > doublewritePathLen || (epoch != 0 && len(filePath) > doublewritePathLen-8) {
+		return nil, fmt.Errorf("invalid doublewrite path length %d", len(filePath))
+	}
+	// Bound allocations even if page cleaners outpace the disk.
+	d.admit <- struct{}{}
+	defer func() { <-d.admit }()
+	d.barrier.RLock()
+	defer d.barrier.RUnlock()
+	width := doublewriteSlotSize()
+	buf := make([]byte, width*n)
+	for i := range n {
+		slot := buf[i*width : (i+1)*width]
+		binary.LittleEndian.PutUint32(slot[4:], spaceID)
+		no := first + uint32(i)
+		if numbers != nil {
+			no = numbers[i]
+		}
+		binary.LittleEndian.PutUint32(slot[8:], no)
+		binary.LittleEndian.PutUint32(slot[12:], uint32(len(filePath)))
+		copy(slot[16:], filePath)
+		if epoch != 0 {
+			binary.LittleEndian.PutUint32(slot[12:], uint32(len(filePath))|1<<31)
+			binary.LittleEndian.PutUint64(slot[16+doublewritePathLen-8:], epoch)
+		}
+		copy(slot[16+doublewritePathLen:], data[i*PageSize:(i+1)*PageSize])
+	}
+	return d.enqueueSlots(buf)
+}
+func (d *Doublewrite) persistSlots(buf []byte) (int, error) {
+	width := doublewriteSlotSize()
+	n := len(buf) / width
+	if d.failure != nil {
+		return 0, d.failure
+	}
+	if d.file == nil {
+		return 0, fmt.Errorf("doublewrite buffer is closed")
+	}
+	start := int(d.next)
+	seq := d.sequence
+	for i := range n {
+		d.pins[(start+i)%doublewriteSlots].Lock()
+		seq++
+		if seq < 2 {
+			seq = 2
+		}
+		slot := buf[i*width : (i+1)*width]
+		binary.LittleEndian.PutUint32(slot, seq)
+		binary.LittleEndian.PutUint32(slot[width-4:], crc32.ChecksumIEEE(slot[:width-4]))
+	}
+	release := func() {
+		for i := range n {
+			d.pins[(start+i)%doublewriteSlots].Unlock()
+		}
+	}
+	for offset := start; len(buf) > 0; offset = 0 {
+		size := min(len(buf), (doublewriteSlots-offset)*width)
+		if _, err := d.file.WriteAt(buf[:size], int64(doublewriteHeader+offset*width)); err != nil {
+			release()
+			return 0, fmt.Errorf("write doublewrite slots: %w", err)
+		}
+		buf = buf[size:]
+	}
+	syncFile := d.syncSlots
+	if syncFile == nil {
+		syncFile = d.file.Sync
+	}
+	if err := syncFile(); err != nil {
+		release()
+		return 0, fmt.Errorf("fsync doublewrite slots: %w", err)
+	}
+	d.sequence = seq
+	d.next = uint32((start + n) % doublewriteSlots)
+	return start, nil
+}
+
+type protectedPage struct {
+	epoch uint64
+	path  string
+	no    uint32
+}
+type protectedImage struct {
+	protectedPage
+	seq   uint32
+	index int
+	data  []byte
+}
+
+// Only 32 consecutive serial numbers can coexist. Signed subtraction keeps
+// comparisons ordered across a uint32 wrap. Legacy records sort first.
+func newerSequence(a, b uint32) bool {
+	if a < 2 || b < 2 {
+		return a > b
+	}
+	return int32(a-b) > 0
+}
+
+// Caller holds d.mu or owns an unpublished handle. Validate the entire ring
+// before modifying any target. Never replay a stale copy after a bad checksum.
+func (d *Doublewrite) readSlots() ([]protectedImage, error) {
+	var images []protectedImage
+	for index := 0; index < doublewriteSlots; index++ {
+		slot := make([]byte, doublewriteSlotSize())
+		if _, err := d.file.ReadAt(slot, int64(doublewriteHeader+index*len(slot))); err != nil {
+			return nil, err
+		}
+		seq := binary.LittleEndian.Uint32(slot)
+		if seq == 0 {
+			continue
+		}
+		end := len(slot) - 4
+		page := slot[16+doublewritePathLen : end]
+		input := slot[:end]
+		if seq == 1 {
+			input = page
+		}
+		if crc32.ChecksumIEEE(input) != binary.LittleEndian.Uint32(slot[end:]) {
+			return nil, fmt.Errorf("doublewrite checksum mismatch at slot %d", index)
+		}
+		size := binary.LittleEndian.Uint32(slot[12:])
+		var epoch uint64
+		if size&(1<<31) != 0 {
+			size &^= 1 << 31
+			epoch = binary.LittleEndian.Uint64(slot[16+doublewritePathLen-8:])
+			if size > doublewritePathLen-8 || epoch == 0 {
+				return nil, fmt.Errorf("invalid versioned doublewrite slot %d", index)
+			}
+		}
+		if size == 0 || size > doublewritePathLen {
+			return nil, fmt.Errorf("invalid doublewrite path at slot %d", index)
+		}
+		key := protectedPage{epoch, string(slot[16 : 16+size]), binary.LittleEndian.Uint32(slot[8:])}
+		images = append(images, protectedImage{protectedPage: key, seq: seq, index: index, data: page})
+		if newerSequence(seq, d.sequence) {
+			d.sequence = seq
+			d.next = uint32(index+1) % doublewriteSlots
+		}
+	}
+	return images, nil
+}
+
+// Retire copies before a file name or truncated page range is reused.
+// Clearing the valid word is durable before the destructive operation.
+func discardDoublewritePages(path string, first uint32) error {
+	d := LookupDoublewrite(path)
+	if d == nil {
+		return nil
+	}
+	d.barrier.Lock()
+	defer d.barrier.Unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	index := d.next % doublewriteSlots
-	d.next++
-	offset := int64(doublewriteHeader + int(index)*doublewriteSlotSize())
-	if _, err := d.file.WriteAt(slot, offset); err != nil {
-		return fmt.Errorf("write doublewrite slot: %w", err)
+	if d.file == nil {
+		return fmt.Errorf("doublewrite buffer is closed")
 	}
-	if err := d.file.Sync(); err != nil {
-		return fmt.Errorf("fsync doublewrite slot: %w", err)
+	d.waitForWrites()
+	images, err := d.readSlots()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, img := range images {
+		if img.path != path || img.no < first {
+			continue
+		}
+		if _, err := d.file.WriteAt([]byte{0, 0, 0, 0}, int64(doublewriteHeader+img.index*doublewriteSlotSize())); err != nil {
+			return err
+		}
+		changed = true
+	}
+	if changed {
+		return d.file.Sync()
 	}
 	return nil
 }
 
-// Restore rewrites tablespace pages whose bytes do not match a checksum-valid
-// doublewrite copy. The copy was fsynced before the real write, so it is the
-// last complete image of that page.
+// Restore runs at startup before tablespace clients begin normal I/O.
 func Restore(dataDir string) error {
-	dw := LookupDoublewrite(dataDir)
+	doublewriteMu.Lock()
+	dw := doublewrites[filepath.Clean(dataDir)]
+	doublewriteMu.Unlock()
 	if dw == nil {
 		opened, err := EnableDoublewrite(dataDir)
 		if err != nil {
@@ -172,35 +361,80 @@ func Restore(dataDir string) error {
 		}
 		dw = opened
 	}
+	dw.barrier.Lock()
+	defer dw.barrier.Unlock()
 	dw.mu.Lock()
 	defer dw.mu.Unlock()
-	slot := make([]byte, doublewriteSlotSize())
-	for index := 0; index < doublewriteSlots; index++ {
-		offset := int64(doublewriteHeader + index*doublewriteSlotSize())
-		if _, err := dw.file.ReadAt(slot, offset); err != nil {
+	if dw.file == nil {
+		return fmt.Errorf("doublewrite buffer is closed")
+	}
+	dw.waitForWrites()
+	images, err := dw.readSlots()
+	if err != nil {
+		return err
+	}
+	sort.SliceStable(images, func(i, j int) bool { return newerSequence(images[i].seq, images[j].seq) })
+	seen := make(map[protectedPage]bool)
+	for _, img := range images {
+		if seen[img.protectedPage] {
+			continue
+		}
+		seen[img.protectedPage] = true
+		epoch, err := readEpoch(img.path)
+		if err != nil {
 			return err
 		}
-		if binary.LittleEndian.Uint32(slot[0:]) != 1 {
+		if epoch != img.epoch {
+			if epoch == 0 {
+				if _, err := os.Stat(img.path); !os.IsNotExist(err) {
+					return fmt.Errorf("missing doublewrite target epoch for %s", img.path)
+				}
+			}
 			continue
 		}
-		pageNo := binary.LittleEndian.Uint32(slot[8:])
-		pathLen := binary.LittleEndian.Uint32(slot[12:])
-		if pathLen == 0 || pathLen > doublewritePathLen {
-			continue
+		if img.seq == 1 {
+			// V1 had no chronological order. Preserve any intact matching
+			// image; refuse to guess if several different versions exist.
+			var alternatives [][]byte
+			for _, other := range images {
+				if other.protectedPage == img.protectedPage && !bytes.Equal(other.data, img.data) {
+					alternatives = append(alternatives, other.data)
+				}
+			}
+			if len(alternatives) > 0 {
+				f, err := os.Open(img.path)
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				current := make([]byte, PageSize)
+				_, err = f.ReadAt(current, int64(img.no)*PageSize)
+				_ = f.Close()
+				match := bytes.Equal(current, img.data)
+				for _, other := range alternatives {
+					match = match || bytes.Equal(current, other)
+				}
+				if err != nil || !match {
+					return fmt.Errorf("ambiguous legacy doublewrite images for %s:%d", img.path, img.no)
+				}
+				continue
+			}
 		}
-		pageAt := 16 + doublewritePathLen
-		page := make([]byte, PageSize)
-		copy(page, slot[pageAt:pageAt+PageSize])
-		if crc32.ChecksumIEEE(page) != binary.LittleEndian.Uint32(slot[pageAt+PageSize:]) {
-			continue
-		}
-		target := string(slot[16 : 16+pathLen])
-		target = strings.TrimRight(target, "\x00")
-		if err := restorePageIfTorn(target, pageNo, page); err != nil {
+		if err := restorePageIfTorn(img.path, img.no, img.data); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// d.mu prevents new reservations until all existing writes have drained.
+func (d *Doublewrite) waitForWrites() {
+	for i := range d.pins {
+		d.pins[i].Lock()
+		d.pins[i].Unlock()
+	}
 }
 
 func restorePageIfTorn(path string, pageNo uint32, page []byte) error {
@@ -229,11 +463,17 @@ func restorePageIfTorn(path string, pageNo uint32, page []byte) error {
 // Close releases the buffer file. Callers that still have the buffer registered
 // must drop the registry entry themselves before closing.
 func (d *Doublewrite) Close() error {
-	if d == nil || d.file == nil {
+	if d == nil {
 		return nil
 	}
+	d.barrier.Lock()
+	defer d.barrier.Unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.file == nil {
+		return nil
+	}
+	d.waitForWrites()
 	err := d.file.Close()
 	d.file = nil
 	return err

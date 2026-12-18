@@ -103,6 +103,8 @@ type StatementSummaryRow struct {
 	SampleSeen          time.Time
 	SampleTimerWait     int64
 	LatencySamples      []int64
+	sampleNext          int
+	Buckets             StatementBuckets
 }
 
 // TableIOCounters is one operation-class aggregate used by the Performance
@@ -255,67 +257,69 @@ type memorySummaryKey struct {
 // It is intentionally small and dependency-free so execution, transaction,
 // lock, recovery, and checkpoint paths can adopt it incrementally.
 type RuntimeRecorder struct {
-	registry                         *Registry
-	instrumentMu                     sync.RWMutex
-	instrumentSettings               map[string]runtimeInstrumentSetting
-	statementMu                      sync.RWMutex
-	statementEvents                  []StatementEvent
-	statementByThread                map[int64][]StatementEvent
-	stageEvents                      []StatementEvent
-	stageByThread                    map[int64][]StatementEvent
-	statementHistoryLimit            int
-	statementHistoryPerThreadLimit   int
-	stageHistoryLimit                int
-	stageHistoryPerThreadLimit       int
-	digestSampleAge                  time.Duration
-	statementSummary                 map[statementSummaryKey]*StatementSummaryRow
-	statementSummaryByDimension      map[string]map[string]*StatementSummaryRow
-	statementDigestSummary           map[statementDigestKey]*StatementSummaryRow
-	statementStageSummary            map[statementStageKey]*StatementSummaryRow
-	statementStageSummaryByDimension map[string]map[string]*StatementSummaryRow
-	tableIOSummary                   map[tableIOStatementKey]*TableIOSummaryRow
-	tableIOIndexSummary              map[tableIOStatementKey]*TableIOSummaryRow
-	statementHistogramSamples        []int64
-	memoryMu                         sync.RWMutex
-	memoryRows                       map[memorySummaryKey]*MemorySummaryRow
-	memorySummaryByDimension         map[string]map[string]*MemorySummaryRow
-	statementMemoryHighBaseline      map[int64]int64
-	errorMu                          sync.RWMutex
-	errorRows                        map[string]*ErrorSummaryRow
-	errorByIdentity                  map[string]*ErrorIdentitySummaryRow
-	errorByAccount                   map[string]*ErrorIdentitySummaryRow
-	errorByHost                      map[string]*ErrorIdentitySummaryRow
-	errorByUser                      map[string]*ErrorIdentitySummaryRow
-	errorByThread                    map[string]*ErrorIdentitySummaryRow
-	errorLog                         []ErrorLogEvent
-	authMu                           sync.RWMutex
-	failedLogins                     map[string]int64
-	failedLoginFirstSeen             map[string]time.Time
-	failedLoginLastSeen              map[string]time.Time
-	authFailuresTotal                int64
-	connectionMu                     sync.RWMutex
-	connectionTotals                 map[string]int64
-	transactionMu                    sync.RWMutex
-	transactionCommit                int64
-	transactionRWCommit              int64
-	transactionROCommit              int64
-	transactionNLROCommit            int64
-	transactionDMLCommit             int64
-	transactionRollbackSavepoint     int64
-	transactionRollback              int64
-	tableHandleMu                    sync.RWMutex
-	tableHandlesOpened               int64
-	tableHandlesClosed               int64
-	tableHandleRefs                  int64
-	lockTimeoutMu                    sync.RWMutex
-	lockTimeouts                     int64
-	queryMu                          sync.RWMutex
-	queryTotals                      map[string]int64
-	fileIOMu                         sync.Mutex
-	fileIO                           *fileSummaryRecorder
-	socketMu                         sync.RWMutex
-	socketRows                       map[int64]*SocketSummaryRow
-	socketSummaryReset               bool
+	registry                                *Registry
+	instrumentMu                            sync.RWMutex
+	instrumentSettings                      map[string]runtimeInstrumentSetting
+	statementMu                             sync.RWMutex
+	statementEvents                         []StatementEvent
+	statementByThread                       map[int64][]StatementEvent
+	stageEvents                             []StatementEvent
+	stageByThread                           map[int64][]StatementEvent
+	statementHistoryLimit                   int
+	statementHistoryPerThreadLimit          int
+	stageHistoryLimit                       int
+	stageHistoryPerThreadLimit              int
+	digestSampleAge                         time.Duration
+	statementSummary                        map[statementSummaryKey]*StatementSummaryRow
+	statementSummaryByDimension             map[string]map[string]*StatementSummaryRow
+	statementDigestSummary                  map[statementDigestKey]*StatementSummaryRow
+	statementStageSummary                   map[statementStageKey]*StatementSummaryRow
+	statementStageSummaryByDimension        map[string]map[string]*StatementSummaryRow
+	tableIOSummary                          map[tableIOStatementKey]*TableIOSummaryRow
+	tableIOIndexSummary                     map[tableIOStatementKey]*TableIOSummaryRow
+	statementHistogramSamples               []int64
+	histogramCounts                         StatementBuckets
+	histogramNext, statementNext, stageNext int
+	memoryMu                                sync.RWMutex
+	memoryRows                              map[memorySummaryKey]*MemorySummaryRow
+	memorySummaryByDimension                map[string]map[string]*MemorySummaryRow
+	statementMemoryHighBaseline             map[int64]int64
+	errorMu                                 sync.RWMutex
+	errorRows                               map[string]*ErrorSummaryRow
+	errorByIdentity                         map[string]*ErrorIdentitySummaryRow
+	errorByAccount                          map[string]*ErrorIdentitySummaryRow
+	errorByHost                             map[string]*ErrorIdentitySummaryRow
+	errorByUser                             map[string]*ErrorIdentitySummaryRow
+	errorByThread                           map[string]*ErrorIdentitySummaryRow
+	errorLog                                []ErrorLogEvent
+	authMu                                  sync.RWMutex
+	failedLogins                            map[string]int64
+	failedLoginFirstSeen                    map[string]time.Time
+	failedLoginLastSeen                     map[string]time.Time
+	authFailuresTotal                       int64
+	connectionMu                            sync.RWMutex
+	connectionTotals                        map[string]int64
+	transactionMu                           sync.RWMutex
+	transactionCommit                       int64
+	transactionRWCommit                     int64
+	transactionROCommit                     int64
+	transactionNLROCommit                   int64
+	transactionDMLCommit                    int64
+	transactionRollbackSavepoint            int64
+	transactionRollback                     int64
+	tableHandleMu                           sync.RWMutex
+	tableHandlesOpened                      int64
+	tableHandlesClosed                      int64
+	tableHandleRefs                         int64
+	lockTimeoutMu                           sync.RWMutex
+	lockTimeouts                            int64
+	queryMu                                 sync.RWMutex
+	queryTotals                             map[string]int64
+	fileIOMu                                sync.Mutex
+	fileIO                                  *fileSummaryRecorder
+	socketMu                                sync.RWMutex
+	socketRows                              map[int64]*SocketSummaryRow
+	socketSummaryReset                      bool
 }
 
 type runtimeInstrumentSetting struct {
@@ -812,10 +816,17 @@ func (r *RuntimeRecorder) recordStatementWithIndexNames(threadID int64, user, ho
 		CPUTimeCaptured:     cpuTimeCaptured,
 		IndexNames:          append([]string(nil), indexNames...),
 	}
+	// Parsing does not touch shared counters. Do it outside the recorder
+	// mutex, and do not retain one summary per parameter value.
+	digestText := NormalizeStatementDigest(sql)
+	var refs [][2]string
+	if !strings.EqualFold(status, "error") {
+		refs = tableIOReferences(sql, database)
+	}
 	r.statementMu.Lock()
 	defer r.statementMu.Unlock()
 	key := statementSummaryKey{
-		threadID: threadID, user: user, host: host, schema: database, statementType: statementType, sql: sql,
+		threadID: threadID, user: user, host: host, schema: database, statementType: statementType, sql: digestText,
 	}
 	summary := r.statementSummary[key]
 	if summary == nil {
@@ -833,14 +844,17 @@ func (r *RuntimeRecorder) recordStatementWithIndexNames(threadID int64, user, ho
 		timer = 1
 	}
 	accumulateStatementSummary(summary, event, timer)
+	summary.LatencySamples = pushWindow(summary.LatencySamples, &summary.sampleNext, 256, timer)
 	r.recordStatementSummaryDimensionsLocked(event, timer)
-	digestKey := statementDigestKey{schema: database, digestText: NormalizeStatementDigest(sql)}
+	digestKey := statementDigestKey{schema: database, digestText: digestText}
 	digestSummary := r.statementDigestSummary[digestKey]
 	if digestSummary == nil {
 		digestSummary = &StatementSummaryRow{Schema: database, SQL: sql}
 		r.statementDigestSummary[digestKey] = digestSummary
 	}
 	accumulateStatementSummary(digestSummary, event, timer)
+	digestSummary.Buckets.add(timer)
+	digestSummary.LatencySamples = pushWindow(digestSummary.LatencySamples, &digestSummary.sampleNext, 4096, timer)
 	if digestSummary.Count == 1 || timer > digestSummary.SampleTimerWait ||
 		(r.digestSampleAge > 0 && !digestSummary.SampleSeen.IsZero() && event.Time.Sub(digestSummary.SampleSeen) > r.digestSampleAge) {
 		digestSummary.SQL = sql
@@ -857,16 +871,17 @@ func (r *RuntimeRecorder) recordStatementWithIndexNames(threadID int64, user, ho
 		accumulateStatementSummary(stageSummary, event, stageTimer)
 		r.recordStatementStageSummaryDimensionsLocked(event, stageTimer)
 	}
-	r.recordTableIOSummariesLocked(event, timer)
-	r.statementHistogramSamples = append(r.statementHistogramSamples, timer)
-	r.statementEvents = appendBoundedStatementEvent(r.statementEvents, event, r.statementHistoryLimit)
+	r.recordTableIOSummariesLocked(event, timer, refs)
+	r.histogramCounts.add(timer)
+	r.statementHistogramSamples = pushWindow(r.statementHistogramSamples, &r.histogramNext, 4096, timer)
+	r.statementEvents = pushWindow(r.statementEvents, &r.statementNext, r.statementHistoryLimit, event)
 	if r.statementByThread == nil {
 		r.statementByThread = make(map[int64][]StatementEvent)
 	}
 	threadEvents := r.statementByThread[threadID]
 	r.statementByThread[threadID] = appendBoundedStatementEvent(threadEvents, event, r.statementHistoryPerThreadLimit)
 	if stageInstrumented {
-		r.stageEvents = appendBoundedStatementEvent(r.stageEvents, event, r.stageHistoryLimit)
+		r.stageEvents = pushWindow(r.stageEvents, &r.stageNext, r.stageHistoryLimit, event)
 		if r.stageByThread == nil {
 			r.stageByThread = make(map[int64][]StatementEvent)
 		}
@@ -912,6 +927,10 @@ func (r *RuntimeRecorder) SetStatementHistoryLimits(perThread, long int) {
 	r.statementMu.Lock()
 	r.statementHistoryPerThreadLimit = perThread
 	r.statementHistoryLimit = long
+	if r.statementNext != 0 {
+		r.statementEvents = copyWindow(r.statementEvents, r.statementNext)
+		r.statementNext = 0
+	}
 	r.statementEvents = trimStatementEvents(r.statementEvents, long)
 	for threadID, events := range r.statementByThread {
 		r.statementByThread[threadID] = trimStatementEvents(events, perThread)
@@ -934,6 +953,10 @@ func (r *RuntimeRecorder) SetStageHistoryLimits(perThread, long int) {
 	r.statementMu.Lock()
 	r.stageHistoryPerThreadLimit = perThread
 	r.stageHistoryLimit = long
+	if r.stageNext != 0 {
+		r.stageEvents = copyWindow(r.stageEvents, r.stageNext)
+		r.stageNext = 0
+	}
 	r.stageEvents = trimStatementEvents(r.stageEvents, long)
 	for threadID, events := range r.stageByThread {
 		r.stageByThread[threadID] = trimStatementEvents(events, perThread)
@@ -1096,7 +1119,6 @@ func accumulateStatementSummary(summary *StatementSummaryRow, event StatementEve
 	if event.MaxTotalMemory > summary.MaxTotalMemory {
 		summary.MaxTotalMemory = event.MaxTotalMemory
 	}
-	summary.LatencySamples = append(summary.LatencySamples, timer)
 }
 
 func (c *TableIOCounters) add(timer int64) {
@@ -1199,11 +1221,10 @@ func tableIOReferences(sql, defaultSchema string) [][2]string {
 	return refs
 }
 
-func (r *RuntimeRecorder) recordTableIOSummariesLocked(event StatementEvent, timer int64) {
+func (r *RuntimeRecorder) recordTableIOSummariesLocked(event StatementEvent, timer int64, refs [][2]string) {
 	if r == nil || strings.EqualFold(event.Status, "error") {
 		return
 	}
-	refs := tableIOReferences(event.SQL, event.Schema)
 	if len(refs) == 0 {
 		return
 	}
@@ -1345,7 +1366,7 @@ func (r *RuntimeRecorder) StatementHistory() []StatementEvent {
 	}
 	r.statementMu.RLock()
 	defer r.statementMu.RUnlock()
-	return append([]StatementEvent(nil), r.statementEvents...)
+	return copyWindow(r.statementEvents, r.statementNext)
 }
 
 // StatementHistoryForThread returns the bounded statement history for one
@@ -1369,7 +1390,7 @@ func (r *RuntimeRecorder) StageHistory() []StatementEvent {
 	}
 	r.statementMu.RLock()
 	defer r.statementMu.RUnlock()
-	return append([]StatementEvent(nil), r.stageEvents...)
+	return copyWindow(r.stageEvents, r.stageNext)
 }
 
 // StageHistoryForThread returns the stage history for one thread.
@@ -1400,7 +1421,8 @@ func (r *RuntimeRecorder) ResetStatementHistoryLong() {
 		return
 	}
 	r.statementMu.Lock()
-	r.statementEvents = r.statementEvents[:0]
+	r.statementEvents = nil
+	r.statementNext = 0
 	r.statementMu.Unlock()
 }
 
@@ -1411,7 +1433,8 @@ func (r *RuntimeRecorder) ResetStageHistory() {
 		return
 	}
 	r.statementMu.Lock()
-	r.stageEvents = r.stageEvents[:0]
+	r.stageEvents = nil
+	r.stageNext = 0
 	r.stageByThread = make(map[int64][]StatementEvent)
 	r.statementMu.Unlock()
 }
@@ -1423,7 +1446,8 @@ func (r *RuntimeRecorder) ResetStageHistoryLong() {
 		return
 	}
 	r.statementMu.Lock()
-	r.stageEvents = r.stageEvents[:0]
+	r.stageEvents = nil
+	r.stageNext = 0
 	r.statementMu.Unlock()
 }
 
@@ -1439,7 +1463,7 @@ func (r *RuntimeRecorder) StatementSummary() []StatementSummaryRow {
 	for _, row := range r.statementSummary {
 		if row != nil {
 			copyRow := *row
-			copyRow.LatencySamples = append([]int64(nil), row.LatencySamples...)
+			copyRow.LatencySamples = copyWindow(row.LatencySamples, row.sampleNext)
 			rows = append(rows, copyRow)
 		}
 	}
@@ -1598,6 +1622,7 @@ func resetStatementSummaryRow(row *StatementSummaryRow) {
 	identity.FirstSeen = time.Time{}
 	identity.LastSeen = time.Time{}
 	identity.LatencySamples = nil
+	identity.sampleNext = 0
 	*row = identity
 }
 
@@ -1629,7 +1654,7 @@ func (r *RuntimeRecorder) StatementDigestSummary() []StatementSummaryRow {
 	for _, row := range r.statementDigestSummary {
 		if row != nil {
 			copyRow := *row
-			copyRow.LatencySamples = append([]int64(nil), row.LatencySamples...)
+			copyRow.LatencySamples = copyWindow(row.LatencySamples, row.sampleNext)
 			rows = append(rows, copyRow)
 		}
 	}
@@ -1716,7 +1741,7 @@ func (r *RuntimeRecorder) StatementHistogramSamples() []int64 {
 	}
 	r.statementMu.RLock()
 	defer r.statementMu.RUnlock()
-	return append([]int64(nil), r.statementHistogramSamples...)
+	return copyWindow(r.statementHistogramSamples, r.histogramNext)
 }
 
 // ResetStatementHistogramGlobal implements TRUNCATE of the global statement
@@ -1727,6 +1752,8 @@ func (r *RuntimeRecorder) ResetStatementHistogramGlobal() {
 	}
 	r.statementMu.Lock()
 	r.statementHistogramSamples = r.statementHistogramSamples[:0]
+	r.histogramNext = 0
+	r.histogramCounts = StatementBuckets{}
 	r.statementMu.Unlock()
 }
 
@@ -1740,6 +1767,8 @@ func (r *RuntimeRecorder) ResetStatementHistogramByDigest() {
 	for _, summary := range r.statementDigestSummary {
 		if summary != nil {
 			summary.LatencySamples = summary.LatencySamples[:0]
+			summary.sampleNext = 0
+			summary.Buckets = StatementBuckets{}
 		}
 	}
 	r.statementMu.Unlock()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/zhukovaskychina/xmysql-server/server/common"
 )
@@ -272,9 +273,23 @@ func BindPreparedSQL(sql string, params []interface{}) string {
 		return sql
 	}
 
-	positions := sqlPlaceholderPositions(sql)
-	if len(positions) == 0 {
+	return bindAtPositions(sql, params, sqlPlaceholderPositions(sql))
+}
+
+// Bind uses the executable marker offsets compiled during COM_STMT_PREPARE.
+func (s *PreparedStatement) Bind(params []interface{}) string {
+	if s.positions == nil && s.ParamCount != 0 {
+		return BindPreparedSQL(s.SQL, params)
+	}
+	return bindAtPositions(s.SQL, params, s.positions)
+}
+func bindAtPositions(sql string, params []interface{}, positions []int) string {
+	if len(params) == 0 || len(positions) == 0 {
 		return sql
+	}
+	if len(positions) == 1 {
+		i := positions[0]
+		return sql[:i] + formatPreparedParameter(params[0]) + sql[i+1:]
 	}
 	var result bytes.Buffer
 	last := 0
@@ -300,9 +315,13 @@ func formatPreparedParameter(param interface{}) string {
 		return "'" + escapePreparedString(v) + "'"
 	case string:
 		return "'" + escapePreparedString([]byte(v)) + "'"
-	case int8, int16, int32, int64, int:
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case uint64:
+		return strconv.FormatUint(v, 10)
+	case int8, int16, int32, int:
 		return fmt.Sprintf("%d", v)
-	case uint8, uint16, uint32, uint64, uint:
+	case uint8, uint16, uint32, uint:
 		return fmt.Sprintf("%d", v)
 	case float32:
 		return fmt.Sprintf("%g", v)

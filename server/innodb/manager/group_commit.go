@@ -93,6 +93,13 @@ func (gc *GroupCommit) ResetStats() {
 	gc.lastStatsUpdate = time.Now()
 }
 
+// A collector must not combine the old window with a new size limit.
+func (gc *GroupCommit) limits() (time.Duration, int) {
+	gc.mu.RLock()
+	defer gc.mu.RUnlock()
+	return gc.windowDuration, gc.maxBatchSize
+}
+
 // GetWindowDuration 获取窗口期
 func (gc *GroupCommit) GetWindowDuration() time.Duration {
 	gc.mu.RLock()

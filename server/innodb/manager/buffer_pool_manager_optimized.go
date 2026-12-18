@@ -1,6 +1,8 @@
 package manager
 
 import (
+	"container/list"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -12,15 +14,43 @@ import (
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/buffer_pool"
 )
 
-// OptimizedBufferPoolManager 优化的缓冲池管理器
-// 主要优化点：
-// 1. 使用优化的LRU缓存减少锁竞争
-// 2. 读写锁分离，提高并发性能
-// 3. 后台刷新线程优化
-// 4. 更精细的统计信息
+// dirtyShard owns a disjoint subset of both raw and WAL-backed dirty pages.
+type dirtyShard struct {
+	dirtyMutex    sync.RWMutex
+	dirtyPageList map[uint64]*list.Element
+	dirtyOrder    list.List
+	treeDirty     map[uint64]loggedTreeFrame
+}
+
+// All state for a page lives in one shard. Multi-shard reads take
+// latches in ascending order and never hold one across storage I/O.
+func (bpm *OptimizedBufferPoolManager) shardFor(id uint64) *dirtyShard {
+	return &bpm.dirty[(id^(id>>32))%uint64(len(bpm.dirty))]
+}
+
+func (bpm *OptimizedBufferPoolManager) lockDirtySnapshot() func() {
+	for i := range bpm.dirty {
+		bpm.dirty[i].dirtyMutex.RLock()
+	}
+	return func() {
+		for i := len(bpm.dirty) - 1; i >= 0; i-- {
+			bpm.dirty[i].dirtyMutex.RUnlock()
+		}
+	}
+}
+
+// OptimizedBufferPoolManager coordinates LRU instances and page cleaners.
 type OptimizedBufferPoolManager struct {
-	// 读写分离的锁
-	mu sync.RWMutex
+	pageWriter    atomic.Pointer[StorageManager]
+	flushLocks    [64]sync.Mutex
+	loadLocks     [128]sync.Mutex
+	resetMu       sync.RWMutex
+	cleanerWake   chan struct{}
+	io            cleanerIO
+	cleanerMu     sync.Mutex // only serializes cleaner passes, never taken by writers
+	controller    flushController
+	cleanerSample atomic.Pointer[flushObservation]
+	pageLog       atomic.Pointer[RedoLogManager]
 
 	// 核心组件
 	lruCache *buffer_pool.OptimizedLRUCache // 使用优化的LRU缓存
@@ -29,25 +59,26 @@ type OptimizedBufferPoolManager struct {
 
 	// 统计信息（使用原子操作）
 	stats struct {
-		hits              uint64 // 缓存命中次数
-		misses            uint64 // 缓存未命中次数
-		evictions         uint64 // 页面驱逐次数
-		flushes           uint64 // 页面刷新次数
-		pageReads         uint64 // 页面读取次数
-		pageWrites        uint64 // 页面写入次数
-		pageCreates       uint64 // 页面创建次数
-		pagesMadeYoung    uint64 // pages promoted from old to young
-		pagesNotMadeYoung uint64 // old-list accesses not promoted
-		readAhead         uint64 // pages loaded by the background read-ahead workers
-		readAheadEvicted  uint64 // prefetched pages evicted before a cache hit
-		lruIOTotal        uint64 // buffer-pool I/O operations handled by the LRU path
-		lruIOCurrent      uint64 // LRU I/O operations since the last statistics snapshot
-		pendingLRUFlushes uint64 // dirty pages queued after LRU eviction
-		youngHits         uint64 // young区命中次数
-		oldHits           uint64 // old区命中次数
-		dirtyPages        uint64 // 脏页数量
-		totalPages        uint64 // 总页数
-		backgroundOps     uint64 // 后台操作次数
+		hits                                                            uint64 // 缓存命中次数
+		misses                                                          uint64 // 缓存未命中次数
+		evictions                                                       uint64 // 页面驱逐次数
+		flushes                                                         uint64 // 页面刷新次数
+		pageReads                                                       uint64 // 页面读取次数
+		pageWrites                                                      uint64 // 页面写入次数
+		pageCreates                                                     uint64 // 页面创建次数
+		pagesMadeYoung                                                  uint64 // pages promoted from old to young
+		pagesNotMadeYoung                                               uint64 // old-list accesses not promoted
+		readAhead                                                       uint64 // pages loaded by the background read-ahead workers
+		readAheadEvicted                                                uint64 // prefetched pages evicted before a cache hit
+		lruIOTotal                                                      uint64 // buffer-pool I/O operations handled by the LRU path
+		lruIOCurrent                                                    uint64 // LRU I/O operations since the last statistics snapshot
+		pendingLRUFlushes                                               uint64 // dirty pages queued after LRU eviction
+		cleanerCycles, cleanerBudget, cleanerErrors, cleanerCheckpoints uint64
+		dirtyAdmissions                                                 uint64
+		dirtyPages                                                      uint64 // 脏页数量
+
+		backgroundOps              uint64 // 后台操作次数
+		treePublished, treeWritten uint64
 	}
 
 	// 后台线程控制
@@ -77,15 +108,16 @@ type OptimizedBufferPoolManager struct {
 		readAheadEvictPerSec    float64
 	}
 
-	// 脏页管理
-	dirtyPageList map[uint64]*buffer_pool.BufferPage // 脏页列表
-	dirtyMutex    sync.RWMutex                       // 脏页列表锁
+	dirty       []dirtyShard
+	treeCount   atomic.Int64
+	dirtyCursor atomic.Uint64
+	admitMu     sync.Mutex
 
 	// 预读队列
-	prefetchQueue chan PrefetchRequest
-	prefetchWg    sync.WaitGroup
-	prefetchMu    sync.Mutex
-	prefetched    map[uint64]struct{}
+	prefetchQueue   chan PrefetchRequest
+	prefetchWg      sync.WaitGroup
+	prefetched      sync.Map
+	prefetchPending sync.Map
 
 	// Dirty pages evicted from the LRU are queued for a storage flush before
 	// they are allowed to disappear from the durable dirty-page lifecycle.
@@ -135,8 +167,14 @@ func NewOptimizedBufferPoolManager(config *BufferPoolConfig) (*OptimizedBufferPo
 	}
 
 	// 创建优化的LRU缓存
-	lruCache := buffer_pool.NewOptimizedLRUCache(
-		int(config.PoolSize),
+	instances := config.Instances
+	if instances == 0 {
+		instances = max(1, min(8, config.PoolSize/256))
+	}
+	if instances > 64 || instances > config.PoolSize {
+		return nil, fmt.Errorf("invalid buffer pool instance count %d", instances)
+	}
+	lruCache := buffer_pool.NewShardedLRUCache(int(config.PoolSize), int(instances),
 		config.YoungListRatio,
 		config.OldListRatio,
 		config.OldBlockTime,
@@ -148,28 +186,27 @@ func NewOptimizedBufferPoolManager(config *BufferPoolConfig) (*OptimizedBufferPo
 		config:        config,
 		storage:       config.StorageProvider,
 		stopChan:      make(chan struct{}),
-		dirtyPageList: make(map[uint64]*buffer_pool.BufferPage),
+		dirty:         make([]dirtyShard, instances),
 		prefetchQueue: make(chan PrefetchRequest, config.MaxQueueSize),
-		prefetched:    make(map[uint64]struct{}),
+		cleanerWake:   make(chan struct{}, 1),
 		lruFlushQueue: make(chan *buffer_pool.BufferPage, config.MaxQueueSize),
 	}
 
+	for i := range bpm.dirty {
+		bpm.dirty[i].treeDirty = make(map[uint64]loggedTreeFrame)
+		bpm.dirty[i].dirtyPageList = make(map[uint64]*list.Element)
+	}
 	lruCache.SetEvictedFunc(func(key, value interface{}) {
 		atomic.AddUint64(&bpm.stats.evictions, 1)
 		pageID, ok := key.(uint64)
 		if !ok {
 			return
 		}
-		bpm.prefetchMu.Lock()
-		if _, wasPrefetched := bpm.prefetched[pageID]; wasPrefetched {
-			delete(bpm.prefetched, pageID)
+		if _, wasPrefetched := bpm.prefetched.LoadAndDelete(pageID); wasPrefetched {
 			atomic.AddUint64(&bpm.stats.readAheadEvicted, 1)
 		}
-		bpm.prefetchMu.Unlock()
-		if block, ok := value.(*buffer_pool.BufferBlock); ok && block != nil && block.BufferPage != nil && block.BufferPage.IsDirty() {
-			atomic.AddUint64(&bpm.stats.pendingLRUFlushes, 1)
-			bpm.lruFlushQueue <- block.BufferPage
-		}
+		block := value.(*buffer_pool.BufferBlock)
+		bpm.scheduleEviction(block.BufferPage)
 	})
 
 	// 启动后台线程
@@ -178,25 +215,69 @@ func NewOptimizedBufferPoolManager(config *BufferPoolConfig) (*OptimizedBufferPo
 	return bpm, nil
 }
 
-// GetPage 获取页面（优化版本）
-func (bpm *OptimizedBufferPoolManager) GetPage(spaceID, pageNo uint32) (*buffer_pool.BufferPage, error) {
-	// 首先尝试从缓存获取
-	if block, err := bpm.lruCache.Get(spaceID, pageNo); err == nil {
-		bpm.consumePrefetchedPage(spaceID, pageNo)
-		atomic.AddUint64(&bpm.stats.hits, 1)
-		// Return the cache-owned page so dirty state and content mutations are
-		// shared with FlushPage and the dirty-page registry.
-		return block.BufferPage, nil
-	}
-
-	// 缓存未命中，从存储读取
-	atomic.AddUint64(&bpm.stats.misses, 1)
-	return bpm.loadPageFromStorage(spaceID, pageNo)
+func (bpm *OptimizedBufferPoolManager) loadLock(space, no uint32) *sync.Mutex {
+	return &bpm.loadLocks[(space*31+no)%uint32(len(bpm.loadLocks))]
 }
 
-// loadPageFromStorage 从存储加载页面
-func (bpm *OptimizedBufferPoolManager) loadPageFromStorage(spaceID, pageNo uint32) (*buffer_pool.BufferPage, error) {
-	// 从存储读取页面数据
+func (bpm *OptimizedBufferPoolManager) GetPage(space, no uint32) (*buffer_pool.BufferPage, error) {
+	if block, err := bpm.lruCache.Get(space, no); err == nil {
+		bpm.prefetched.Delete(makePageID(space, no))
+		atomic.AddUint64(&bpm.stats.hits, 1)
+		return block.BufferPage, nil
+	}
+	return bpm.fetch(space, no, false, false)
+}
+
+// Misses, dirty registration and speculative reads share an address latch.
+// An evicted dirty frame remains authoritative until its write completes.
+func (bpm *OptimizedBufferPoolManager) fetch(spaceID, pageNo uint32, prefetch, dirty bool) (*buffer_pool.BufferPage, error) {
+	bpm.resetMu.RLock()
+	defer bpm.resetMu.RUnlock()
+	lock := bpm.loadLock(spaceID, pageNo)
+	lock.Lock()
+	defer lock.Unlock()
+	id := makePageID(spaceID, pageNo)
+	if prefetch && bpm.lruCache.Has(spaceID, pageNo) {
+		return nil, nil
+	}
+	var page *buffer_pool.BufferPage
+	if block, err := bpm.lruCache.Get(spaceID, pageNo); err == nil {
+		page = block.BufferPage
+		bpm.prefetched.Delete(id)
+	} else {
+		d := bpm.shardFor(id)
+		d.dirtyMutex.RLock()
+		if e := d.dirtyPageList[id]; e != nil {
+			page = e.Value.(*buffer_pool.BufferPage)
+		}
+		d.dirtyMutex.RUnlock()
+	}
+	if page != nil {
+		if !prefetch {
+			atomic.AddUint64(&bpm.stats.hits, 1)
+		}
+	} else {
+		if !prefetch {
+			atomic.AddUint64(&bpm.stats.misses, 1)
+		}
+		var err error
+		page, err = bpm.loadPageFromStorage(spaceID, pageNo, prefetch)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if dirty {
+		if _, ok := bpm.pendingTree(spaceID, pageNo); ok {
+			return nil, fmt.Errorf("logged tree page %d:%d requires an MTR", spaceID, pageNo)
+		}
+	}
+	if dirty && !bpm.registerDirtyPage(page) {
+		return nil, errDirtyBacklog
+	}
+	return page, nil
+}
+
+func (bpm *OptimizedBufferPoolManager) loadPageFromStorage(spaceID, pageNo uint32, prefetch bool) (*buffer_pool.BufferPage, error) {
 	data, err := bpm.storage.ReadPage(spaceID, pageNo)
 	if err != nil {
 		atomic.AddUint64(&bpm.stats.pageReads, 1)
@@ -206,16 +287,23 @@ func (bpm *OptimizedBufferPoolManager) loadPageFromStorage(spaceID, pageNo uint3
 	// 创建BufferBlock
 	bufferPage := buffer_pool.NewBufferPage(spaceID, pageNo)
 	bufferPage.SetContent(data)
-	block := buffer_pool.NewBufferBlock(bufferPage)
-
-	// 添加到LRU缓存
-	if err := bpm.lruCache.Set(spaceID, pageNo, block); err != nil {
-		return nil, fmt.Errorf("failed to add page to cache: %v", err)
+	if treeFormat(data) && pageField(data, 34) == spaceID && verifyImage(data, pageNo) == nil {
+		bufferPage.SetLSN(imageLSN(data))
 	}
-
+	block := buffer_pool.NewBufferBlock(bufferPage)
+	id := makePageID(spaceID, pageNo)
+	if prefetch {
+		bpm.prefetched.Store(id, struct{}{})
+	}
+	if err := bpm.lruCache.Set(spaceID, pageNo, block); err != nil {
+		bpm.prefetched.Delete(id)
+		return nil, fmt.Errorf("failed to add page to cache: %w", err)
+	}
+	if prefetch {
+		atomic.AddUint64(&bpm.stats.readAhead, 1)
+	}
 	atomic.AddUint64(&bpm.stats.pageReads, 1)
 	bpm.recordLRUIO()
-	atomic.AddUint64(&bpm.stats.totalPages, 1)
 
 	return bufferPage, nil
 }
@@ -228,35 +316,69 @@ func (bpm *OptimizedBufferPoolManager) AllocatePage(spaceID uint32) (*buffer_poo
 	}
 
 	page := buffer_pool.NewBufferPage(spaceID, pageNo)
+	lock := bpm.loadLock(spaceID, pageNo)
+	lock.Lock()
+	defer lock.Unlock()
 	block := buffer_pool.NewBufferBlock(page)
 	if err := bpm.lruCache.Set(spaceID, pageNo, block); err != nil {
-		return nil, err
+		return nil, errors.Join(err, bpm.storage.FreePage(spaceID, pageNo))
 	}
 
-	atomic.AddUint64(&bpm.stats.totalPages, 1)
 	atomic.AddUint64(&bpm.stats.pageCreates, 1)
 	return page, nil
 }
 
 // FreePage 释放页面并从缓冲池移除
 func (bpm *OptimizedBufferPoolManager) FreePage(spaceID, pageNo uint32) error {
+	unlock, err := bpm.lockPageRelease(pageNo)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return bpm.freeCheckpointedPage(spaceID, pageNo)
+}
+
+// Lock stripes in ascending order, before the WAL gate, just as a RAW1
+// writer does. The checkpoint and release must be one exclusive operation:
+// a recycled address may no longer be referenced by a replayable image.
+func (bpm *OptimizedBufferPoolManager) lockPageRelease(pages ...uint32) (func(), error) {
+	unlockStripes := lockPageStripes(&bpm.flushLocks, pages)
+	r := bpm.pageLog.Load()
+	if r == nil {
+		return unlockStripes, nil
+	}
+	w := r.pages
+	w.gate.Lock()
+	unlock := func() { w.gate.Unlock(); unlockStripes() }
+	if r.closed.Load() {
+		unlock()
+		return nil, fmt.Errorf("cannot free page after WAL shutdown")
+	}
+	if err := w.checkpointLocked(); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
+
+// Caller holds lockPageRelease for this page.
+func (bpm *OptimizedBufferPoolManager) freeCheckpointedPage(spaceID, pageNo uint32) error {
+	load := bpm.loadLock(spaceID, pageNo)
+	load.Lock()
+	defer load.Unlock()
 	if err := bpm.storage.FreePage(spaceID, pageNo); err != nil {
 		return err
 	}
-
-	_, cachedErr := bpm.lruCache.Get(spaceID, pageNo)
 	bpm.lruCache.Remove(spaceID, pageNo)
-	if cachedErr == nil {
-		decrementAtomicIfPositive(&bpm.stats.totalPages)
+	id := makePageID(spaceID, pageNo)
+	bpm.prefetched.Delete(id)
+	d := bpm.shardFor(id)
+	d.dirtyMutex.Lock()
+	if e := d.dirtyPageList[id]; e != nil {
+		e.Value.(*buffer_pool.BufferPage).SetDirty(false)
+		bpm.removeDirtyLocked(id)
 	}
-	pageID := makePageID(spaceID, pageNo)
-	bpm.dirtyMutex.Lock()
-	if page, exists := bpm.dirtyPageList[pageID]; exists {
-		page.SetDirty(false)
-		delete(bpm.dirtyPageList, pageID)
-		decrementAtomicIfPositive(&bpm.stats.dirtyPages)
-	}
-	bpm.dirtyMutex.Unlock()
+	d.dirtyMutex.Unlock()
 	return nil
 }
 
@@ -272,64 +394,57 @@ func decrementAtomicIfPositive(value *uint64) {
 	}
 }
 
-// ClearCache drops all cached pages without flushing them.
-// Callers must only use this after restoring storage from an older snapshot,
-// where flushing dirty pages would re-apply rolled-back data.
+// ClearCache discards unlogged mutations on snapshot rollback. A committed
+// MTR remains authoritative until its data page is written or WAL is rebound.
 func (bpm *OptimizedBufferPoolManager) ClearCache() {
 	if bpm == nil {
 		return
 	}
+	bpm.resetMu.Lock()
+	defer bpm.resetMu.Unlock()
 	bpm.lruCache.Purge()
-	bpm.dirtyMutex.Lock()
-	bpm.dirtyPageList = make(map[uint64]*buffer_pool.BufferPage)
-	bpm.dirtyMutex.Unlock()
-	atomic.StoreUint64(&bpm.stats.dirtyPages, 0)
-}
-
-// GetDirtyPage 获取页面并标记为脏页
-func (bpm *OptimizedBufferPoolManager) GetDirtyPage(spaceID, pageNo uint32) (*buffer_pool.BufferPage, error) {
-	page, err := bpm.GetPage(spaceID, pageNo)
-	if err != nil {
-		return nil, err
+	bpm.prefetched.Clear()
+	for i := range bpm.dirty {
+		d := &bpm.dirty[i]
+		d.dirtyMutex.Lock()
+		for id, e := range d.dirtyPageList {
+			if _, logged := d.treeDirty[id]; logged {
+				continue
+			}
+			e.Value.(*buffer_pool.BufferPage).SetDirty(false)
+			bpm.removeDirtyLocked(id)
+		}
+		d.dirtyMutex.Unlock()
 	}
-
-	bpm.registerDirtyPage(page)
-
-	return page, nil
 }
 
-// FlushPage 刷新特定页面到磁盘
+func (bpm *OptimizedBufferPoolManager) GetDirtyPage(spaceID, pageNo uint32) (*buffer_pool.BufferPage, error) {
+	for {
+		page, err := bpm.fetch(spaceID, pageNo, false, true)
+		if err != errDirtyBacklog {
+			return page, err
+		}
+		// Apply backpressure only after releasing the LRU and address latches.
+		// Already dirty pages remain writable even if storage is unavailable.
+		if err := bpm.flushBatch(bpm.dirtyBatch(1)); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// Serialize flushes of the same address without holding the dirty registry
+// over disk I/O. A later dirty mark keeps the page eligible for another flush.
+func (bpm *OptimizedBufferPoolManager) writeBack(page *buffer_pool.BufferPage) error {
+	_, err := bpm.writeCleanerRun([]*buffer_pool.BufferPage{page})
+	return err
+}
+
 func (bpm *OptimizedBufferPoolManager) FlushPage(spaceID, pageNo uint32) error {
 	page, err := bpm.GetPage(spaceID, pageNo)
 	if err != nil {
 		return err
 	}
-
-	// 如果不是脏页，直接返回
-	if !page.IsDirty() {
-		return nil
-	}
-
-	// 写入存储
-	if err := bpm.storage.WritePage(spaceID, pageNo, page.GetData()); err != nil {
-		return fmt.Errorf("failed to write page to storage: %v", err)
-	}
-
-	// 清除脏标记
-	page.SetDirty(false)
-
-	// 从脏页列表移除
-	pageID := makePageID(spaceID, pageNo)
-	bpm.dirtyMutex.Lock()
-	delete(bpm.dirtyPageList, pageID)
-	bpm.dirtyMutex.Unlock()
-
-	atomic.AddUint64(&bpm.stats.flushes, 1)
-	atomic.AddUint64(&bpm.stats.pageWrites, 1)
-	bpm.recordLRUIO()
-	decrementAtomicIfPositive(&bpm.stats.dirtyPages)
-
-	return nil
+	return bpm.writeBack(page)
 }
 
 // UnpinPage 减少页面的引用计数
@@ -345,30 +460,46 @@ func (bpm *OptimizedBufferPoolManager) UnpinPage(spaceID, pageNo uint32) error {
 	return nil
 }
 
-// MarkDirty 标记页面为脏页
 func (bpm *OptimizedBufferPoolManager) MarkDirty(spaceID, pageNo uint32) error {
-	page, err := bpm.GetPage(spaceID, pageNo)
-	if err != nil {
-		return err
-	}
-
-	bpm.registerDirtyPage(page)
-
-	return nil
+	_, err := bpm.GetDirtyPage(spaceID, pageNo)
+	return err
 }
 
-// registerDirtyPage marks a page dirty and adds it to the registry exactly once.
-// Keeping the membership check under dirtyMutex prevents concurrent callers from
-// inflating the dirty-page statistic for the same page.
-func (bpm *OptimizedBufferPoolManager) registerDirtyPage(page *buffer_pool.BufferPage) {
-	pageID := makePageID(page.GetSpaceID(), page.GetPageNo())
-	bpm.dirtyMutex.Lock()
-	page.SetDirty(true)
-	if _, exists := bpm.dirtyPageList[pageID]; !exists {
-		bpm.dirtyPageList[pageID] = page
-		atomic.AddUint64(&bpm.stats.dirtyPages, 1)
+var errDirtyBacklog = errors.New("buffer pool dirty backlog full")
+
+func (bpm *OptimizedBufferPoolManager) registerDirtyPage(page *buffer_pool.BufferPage) bool {
+	id := makePageID(page.GetSpaceID(), page.GetPageNo())
+	d := bpm.shardFor(id)
+	d.dirtyMutex.Lock()
+	defer d.dirtyMutex.Unlock()
+	if d.dirtyPageList[id] == nil {
+		bpm.admitMu.Lock()
+		defer bpm.admitMu.Unlock()
 	}
-	bpm.dirtyMutex.Unlock()
+	limit := uint64(bpm.config.PoolSize) + uint64(max(bpm.config.MaxQueueSize, BATCH_FLUSH_SIZE))
+	if atomic.LoadUint64(&bpm.stats.dirtyPages) >= limit && d.dirtyPageList[id] == nil {
+		return false
+	}
+	page.SetDirty(true)
+	bpm.trackDirtyLocked(page)
+	return true
+}
+
+func (bpm *OptimizedBufferPoolManager) trackDirtyLocked(page *buffer_pool.BufferPage) {
+	id := makePageID(page.GetSpaceID(), page.GetPageNo())
+	d := bpm.shardFor(id)
+	if d.dirtyPageList[id] == nil {
+		d.dirtyPageList[id] = d.dirtyOrder.PushBack(page)
+		atomic.AddUint64(&bpm.stats.dirtyPages, 1)
+		atomic.AddUint64(&bpm.stats.dirtyAdmissions, 1)
+	}
+}
+
+func (bpm *OptimizedBufferPoolManager) removeDirtyLocked(id uint64) {
+	d := bpm.shardFor(id)
+	d.dirtyOrder.Remove(d.dirtyPageList[id])
+	delete(d.dirtyPageList, id)
+	decrementAtomicIfPositive(&bpm.stats.dirtyPages)
 }
 
 // recordLRUIO records an I/O operation that completed through the buffer
@@ -393,53 +524,11 @@ func (bpm *OptimizedBufferPoolManager) GetLRUIOStatsAndResetCurrent() (uint64, u
 
 // GetDirtyPages 获取所有脏页
 func (bpm *OptimizedBufferPoolManager) GetDirtyPages() []*buffer_pool.BufferPage {
-	bpm.dirtyMutex.RLock()
-	defer bpm.dirtyMutex.RUnlock()
-
-	dirtyPages := make([]*buffer_pool.BufferPage, 0, len(bpm.dirtyPageList))
-	for _, page := range bpm.dirtyPageList {
-		dirtyPages = append(dirtyPages, page)
-	}
-
-	return dirtyPages
+	return bpm.dirtyBatch(0)
 }
 
-// FlushAllPages 刷新所有脏页
 func (bpm *OptimizedBufferPoolManager) FlushAllPages() error {
-	// 获取所有脏页
-	bpm.dirtyMutex.RLock()
-	dirtyPages := make([]*buffer_pool.BufferPage, 0, len(bpm.dirtyPageList))
-	for _, page := range bpm.dirtyPageList {
-		dirtyPages = append(dirtyPages, page)
-	}
-	bpm.dirtyMutex.RUnlock()
-
-	// 并发刷新脏页
-	errChan := make(chan error, len(dirtyPages))
-	sem := make(chan struct{}, 10) // 限制并发数
-
-	for _, page := range dirtyPages {
-		go func(p *buffer_pool.BufferPage) {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			if err := bpm.FlushPage(p.GetSpaceID(), p.GetPageNo()); err != nil {
-				errChan <- err
-				return
-			}
-			errChan <- nil
-		}(page)
-	}
-
-	// 等待所有刷新完成
-	var lastErr error
-	for i := 0; i < len(dirtyPages); i++ {
-		if err := <-errChan; err != nil {
-			lastErr = err
-		}
-	}
-
-	return lastErr
+	return bpm.flushBatch(bpm.GetDirtyPages())
 }
 
 // PrefetchPage 预读页面
@@ -457,23 +546,56 @@ func (bpm *OptimizedBufferPoolManager) PrefetchPage(spaceID, pageNo uint32) {
 		if pageNo > ^uint32(0)-offset {
 			break
 		}
-		select {
-		case bpm.prefetchQueue <- PrefetchRequest{SpaceID: spaceID, PageNo: pageNo + offset}:
-		default:
+		if !bpm.queueRead(spaceID, pageNo+offset) {
 			return
 		}
+	}
+}
+func (bpm *OptimizedBufferPoolManager) queueRead(space, no uint32) bool {
+	if bpm.lruCache.Has(space, no) {
+		return true
+	}
+	id := makePageID(space, no)
+	if _, queued := bpm.prefetchPending.LoadOrStore(id, struct{}{}); queued {
+		return true
+	}
+	select {
+	case bpm.prefetchQueue <- PrefetchRequest{SpaceID: space, PageNo: no}:
+		return true
+	default:
+		bpm.prefetchPending.Delete(id)
+		return false
+	}
+}
+
+// Follow the leaf link only. Physical successors can be unrelated pages.
+func (bpm *OptimizedBufferPoolManager) prefetchLeaf(space, no uint32) {
+	if no == 0 {
+		return
+	}
+	bpm.lifecycleMu.RLock()
+	defer bpm.lifecycleMu.RUnlock()
+	if !bpm.closed.Load() && bpm.config.ReadAheadPages > 0 {
+		bpm.queueRead(space, no)
 	}
 }
 
 // GetStats 获取统计信息
 func (bpm *OptimizedBufferPoolManager) GetStats() map[string]interface{} {
 	rates := bpm.runtimeRates()
+	young, old := bpm.lruCache.RegionHits()
 	madeYoung := atomic.LoadUint64(&bpm.stats.pagesMadeYoung)
 	notMadeYoung := atomic.LoadUint64(&bpm.stats.pagesNotMadeYoung)
-	bpm.dirtyMutex.RLock()
-	pendingFlushList := len(bpm.dirtyPageList)
-	bpm.dirtyMutex.RUnlock()
+	pendingFlushList := int(atomic.LoadUint64(&bpm.stats.dirtyPages))
+	pendingTree := int(bpm.treeCount.Load())
+	var obs flushObservation
+	if p := bpm.cleanerSample.Load(); p != nil {
+		obs = *p
+	}
 	return map[string]interface{}{
+		"tree_dirty_pages":          uint64(pendingTree),
+		"tree_frames_published":     atomic.LoadUint64(&bpm.stats.treePublished),
+		"tree_pages_written":        atomic.LoadUint64(&bpm.stats.treeWritten),
 		"hits":                      atomic.LoadUint64(&bpm.stats.hits),
 		"misses":                    atomic.LoadUint64(&bpm.stats.misses),
 		"hit_rate":                  bpm.calculateHitRate(),
@@ -498,10 +620,28 @@ func (bpm *OptimizedBufferPoolManager) GetStats() map[string]interface{} {
 		"pages_not_made_young_rate": rates.pagesNotMadeYoungPerSec,
 		"read_ahead_rate":           rates.readAheadPerSec,
 		"read_ahead_evicted_rate":   rates.readAheadEvictPerSec,
-		"young_hits":                atomic.LoadUint64(&bpm.stats.youngHits),
-		"old_hits":                  atomic.LoadUint64(&bpm.stats.oldHits),
+		"young_hits":                young,
+		"old_hits":                  old,
 		"dirty_pages":               atomic.LoadUint64(&bpm.stats.dirtyPages),
-		"total_pages":               atomic.LoadUint64(&bpm.stats.totalPages),
+		"total_pages":               uint64(bpm.config.PoolSize),
+		"instances":                 uint64(bpm.lruCache.Instances()),
+		"cleaner_workers":           uint64(bpm.cleanerWorkers()),
+		"cleaner_queued":            uint64(len(bpm.io.queue)),
+		"cleaner_inflight":          bpm.io.inflight.Load(),
+		"cleaner_batches":           bpm.io.batches.Load(),
+		"cleaner_runs":              bpm.io.runs.Load(),
+		"cleaner_run_pages":         bpm.io.runPages.Load(),
+		"cleaner_queue_full":        bpm.io.full.Load(),
+		"cleaner_adaptive":          obs.enabled,
+		"cleaner_age_bytes":         obs.live,
+		"cleaner_redo_rate":         obs.redo,
+		"cleaner_dirty_rate":        obs.dirty,
+		"cleaner_io_rate":           obs.io,
+		"cleaner_target_rate":       obs.target,
+		"cleaner_cycles":            atomic.LoadUint64(&bpm.stats.cleanerCycles),
+		"cleaner_budget":            atomic.LoadUint64(&bpm.stats.cleanerBudget),
+		"cleaner_errors":            atomic.LoadUint64(&bpm.stats.cleanerErrors),
+		"cleaner_checkpoints":       atomic.LoadUint64(&bpm.stats.cleanerCheckpoints),
 		"background_ops":            atomic.LoadUint64(&bpm.stats.backgroundOps),
 		"cache_size":                bpm.lruCache.Len(),
 	}
@@ -520,6 +660,8 @@ type bufferPoolRuntimeRates struct {
 // runtimeRates calculates per-second deltas from successive live snapshots.
 // The first snapshot establishes the baseline and intentionally reports zero.
 func (bpm *OptimizedBufferPoolManager) runtimeRates() bufferPoolRuntimeRates {
+	bpm.rateMu.Lock()
+	defer bpm.rateMu.Unlock()
 	now := time.Now()
 	reads := atomic.LoadUint64(&bpm.stats.pageReads)
 	writes := atomic.LoadUint64(&bpm.stats.pageWrites)
@@ -530,8 +672,6 @@ func (bpm *OptimizedBufferPoolManager) runtimeRates() bufferPoolRuntimeRates {
 	readAhead := atomic.LoadUint64(&bpm.stats.readAhead)
 	readAheadEvicted := atomic.LoadUint64(&bpm.stats.readAheadEvicted)
 
-	bpm.rateMu.Lock()
-	defer bpm.rateMu.Unlock()
 	if bpm.rateAt.IsZero() {
 		bpm.rateAt = now
 		bpm.lastRates.pageReads = reads
@@ -585,6 +725,8 @@ func (bpm *OptimizedBufferPoolManager) SnapshotPages() []buffer_pool.PageSnapsho
 // GetStatistics returns BufferPoolStatistics in a structured form.
 func (bpm *OptimizedBufferPoolManager) GetStatistics() *BufferPoolStatistics {
 	madeYoung, notMadeYoung := bpm.lruCache.YoungPromotionStats()
+	young, old := bpm.lruCache.RegionHits()
+	resident := bpm.lruCache.Len()
 	return &BufferPoolStatistics{
 		Hits:              atomic.LoadUint64(&bpm.stats.hits),
 		Misses:            atomic.LoadUint64(&bpm.stats.misses),
@@ -597,13 +739,13 @@ func (bpm *OptimizedBufferPoolManager) GetStatistics() *BufferPoolStatistics {
 		PagesNotMadeYoung: notMadeYoung,
 		ReadAhead:         atomic.LoadUint64(&bpm.stats.readAhead),
 		ReadAheadEvicted:  atomic.LoadUint64(&bpm.stats.readAheadEvicted),
-		YoungHits:         atomic.LoadUint64(&bpm.stats.youngHits),
-		OldHits:           atomic.LoadUint64(&bpm.stats.oldHits),
+		YoungHits:         young,
+		OldHits:           old,
 		DirtyPages:        atomic.LoadUint64(&bpm.stats.dirtyPages),
-		TotalPages:        atomic.LoadUint64(&bpm.stats.totalPages),
+		TotalPages:        uint64(resident),
 		BackgroundOps:     atomic.LoadUint64(&bpm.stats.backgroundOps),
 		HitRate:           bpm.calculateHitRate(),
-		CacheSize:         bpm.lruCache.Len(),
+		CacheSize:         resident,
 	}
 }
 
@@ -682,6 +824,8 @@ func (bpm *OptimizedBufferPoolManager) Close() error {
 			bpm.closeErr = fmt.Errorf("failed to flush pages during close: %v", err)
 		}
 
+		bpm.stopCleanerIO()
+
 		// 清空缓存。
 		bpm.lruCache.Purge()
 
@@ -700,14 +844,15 @@ func (bpm *OptimizedBufferPoolManager) Close() error {
 
 // startBackgroundThreads 启动后台线程
 func (bpm *OptimizedBufferPoolManager) startBackgroundThreads() {
+	bpm.startCleanerIO()
 	// 启动刷新线程
-	bpm.flushTicker = time.NewTicker(bpm.config.FlushInterval)
+	tick := bpm.config.FlushInterval
+	if tick <= FLUSH_INTERVAL {
+		tick = min(tick, cleanerQuantum)
+	}
+	bpm.flushTicker = time.NewTicker(tick)
 	bpm.wg.Add(1)
 	go bpm.backgroundFlush()
-
-	// 启动LRU维护线程
-	bpm.wg.Add(1)
-	go bpm.backgroundLRUMaintenance()
 
 	// Keep pending-LRU flushes separate from the periodic dirty-page flush so
 	// PENDING_FLUSH_LRU reports the real eviction queue rather than a dirty-page
@@ -742,18 +887,10 @@ func (bpm *OptimizedBufferPoolManager) flushLRUEvictedPage(page *buffer_pool.Buf
 	if page == nil || !page.IsDirty() {
 		return
 	}
-	if err := bpm.storage.WritePage(page.GetSpaceID(), page.GetPageNo(), page.GetData()); err != nil {
-		return
+	// A failed write remains registered for FlushAllPages, including on close.
+	if err := bpm.writeBack(page); err != nil {
+		atomic.AddUint64(&bpm.stats.cleanerErrors, 1)
 	}
-	page.SetDirty(false)
-	pageID := makePageID(page.GetSpaceID(), page.GetPageNo())
-	bpm.dirtyMutex.Lock()
-	delete(bpm.dirtyPageList, pageID)
-	bpm.dirtyMutex.Unlock()
-	atomic.AddUint64(&bpm.stats.flushes, 1)
-	atomic.AddUint64(&bpm.stats.pageWrites, 1)
-	bpm.recordLRUIO()
-	decrementAtomicIfPositive(&bpm.stats.dirtyPages)
 }
 
 func (bpm *OptimizedBufferPoolManager) flushPendingLRUQueue() {
@@ -768,114 +905,15 @@ func (bpm *OptimizedBufferPoolManager) flushPendingLRUQueue() {
 }
 
 // backgroundFlush 后台刷新线程
-func (bpm *OptimizedBufferPoolManager) backgroundFlush() {
-	defer bpm.wg.Done()
-
-	for {
-		select {
-		case <-bpm.stopChan:
-			return
-		case <-bpm.flushTicker.C:
-			// 检查脏页比例
-			dirtyCount := atomic.LoadUint64(&bpm.stats.dirtyPages)
-			totalCount := atomic.LoadUint64(&bpm.stats.totalPages)
-
-			if totalCount > 0 {
-				dirtyRatio := float64(dirtyCount) / float64(totalCount)
-				if dirtyRatio > MAX_DIRTY_RATIO {
-					// 脏页比例过高，触发刷新
-					bpm.flushSomeDirtyPages()
-				}
-			}
-
-			atomic.AddUint64(&bpm.stats.backgroundOps, 1)
-		}
-	}
-}
-
-// backgroundLRUMaintenance 后台LRU维护线程
-func (bpm *OptimizedBufferPoolManager) backgroundLRUMaintenance() {
-	defer bpm.wg.Done()
-
-	ticker := time.NewTicker(5 * time.Second) // 每5秒维护一次
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-bpm.stopChan:
-			return
-		case <-ticker.C:
-			// 检查缓存大小，如果超过限制则进行淘汰
-			if bpm.lruCache.Len() > bpm.config.PoolSize {
-				// 淘汰一些页面
-				for i := 0; i < 10 && bpm.lruCache.Len() > bpm.config.PoolSize; i++ {
-					if page := bpm.lruCache.Evict(); page != nil {
-						atomic.AddUint64(&bpm.stats.evictions, 1)
-					}
-				}
-			}
-
-			atomic.AddUint64(&bpm.stats.backgroundOps, 1)
-		}
-	}
-}
-
-// prefetchWorker 预读工作线程
 func (bpm *OptimizedBufferPoolManager) prefetchWorker() {
 	defer bpm.prefetchWg.Done()
-
 	for {
 		select {
 		case <-bpm.stopChan:
 			return
-		case req, ok := <-bpm.prefetchQueue:
-			if !ok {
-				return
-			}
-
-			// 检查页面是否已在缓存中
-			if bpm.lruCache.Has(req.SpaceID, req.PageNo) {
-				continue
-			}
-
-			// Keep storage reads bounded by PrefetchWorkers. The cache owns the
-			// returned page; no caller handle is retained for this request.
-			if _, err := bpm.loadPageFromStorage(req.SpaceID, req.PageNo); err == nil {
-				bpm.prefetchMu.Lock()
-				bpm.prefetched[makePageID(req.SpaceID, req.PageNo)] = struct{}{}
-				bpm.prefetchMu.Unlock()
-				atomic.AddUint64(&bpm.stats.readAhead, 1)
-			}
+		case req := <-bpm.prefetchQueue:
+			_, _ = bpm.fetch(req.SpaceID, req.PageNo, true, false)
+			bpm.prefetchPending.Delete(makePageID(req.SpaceID, req.PageNo))
 		}
 	}
-}
-
-func (bpm *OptimizedBufferPoolManager) consumePrefetchedPage(spaceID, pageNo uint32) {
-	bpm.prefetchMu.Lock()
-	delete(bpm.prefetched, makePageID(spaceID, pageNo))
-	bpm.prefetchMu.Unlock()
-}
-
-// flushSomeDirtyPages 刷新一些脏页
-func (bpm *OptimizedBufferPoolManager) flushSomeDirtyPages() {
-	bpm.dirtyMutex.RLock()
-
-	// 批量刷新，最多刷新100个页面
-	count := 0
-	const maxFlush = 100
-
-	for _, page := range bpm.dirtyPageList {
-		if count >= maxFlush {
-			break
-		}
-
-		// 异步刷新
-		go func(p *buffer_pool.BufferPage) {
-			bpm.FlushPage(p.GetSpaceID(), p.GetPageNo())
-		}(page)
-
-		count++
-	}
-
-	bpm.dirtyMutex.RUnlock()
 }

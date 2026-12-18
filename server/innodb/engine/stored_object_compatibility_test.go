@@ -2819,7 +2819,7 @@ func TestSQLEventAlterDisableAndEnableUpdatesSchedulerLifecycle(t *testing.T) {
 	result = <-executor.ExecuteQuery(nil, "alter event lifecycle_event on schedule at current_timestamp enable do insert into event_log values (1, 'fired')", "app")
 	require.NoError(t, result.Err)
 	require.Eventually(t, func() bool {
-		rows := mustQuerySQL(t, executor, "app", "select note from event_log")
+		rows := mustQuerySQL(t, executor, "app", "select note from event_log order by id desc")
 		return len(rows) == 2 && rows[1][0] == "fired"
 	}, 2*time.Second, 20*time.Millisecond)
 }

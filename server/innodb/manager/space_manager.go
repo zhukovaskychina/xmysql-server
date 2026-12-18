@@ -116,6 +116,14 @@ func (sm *SpaceManagerImpl) CreateSpace(spaceID uint32, name string, isSystem bo
 
 	// 创建 IBDSpace 实例
 	ibdSpace := space.NewIBDSpace(ibdFile, isSystem)
+	// IMPORT TABLESPACE attaches an existing file by its explicit space ID.
+	// Restore the allocation map before the first root read or page allocation.
+	if fileExists {
+		if err := ibdSpace.RecoverAllocationsFromFileSize(); err != nil {
+			ibdFile.Close()
+			return nil, fmt.Errorf("recover allocations for %s: %w", name, err)
+		}
+	}
 
 	// 设置为活动状态
 	ibdSpace.SetActive(true)
@@ -359,20 +367,20 @@ func (sm *SpaceManagerImpl) RenameTableSpace(oldName, newName string) error {
 		reopenOld()
 		return fmt.Errorf("create destination tablespace directory failed: %v", err)
 	}
-	if err := os.Rename(oldPath, newPath); err != nil {
+	if err := ibd.RenameTablespace(oldPath, newPath); err != nil {
 		reopenOld()
 		return fmt.Errorf("rename tablespace file failed: %v", err)
 	}
 	newFile := ibd.NewIBDFile(sm.dataDir, newName, spaceID)
 	if err := newFile.Open(); err != nil {
-		_ = os.Rename(newPath, oldPath)
+		_ = ibd.RenameTablespace(newPath, oldPath)
 		reopenOld()
 		return fmt.Errorf("reopen renamed tablespace failed: %v", err)
 	}
 	newSpace := space.NewIBDSpace(newFile, isSystem)
 	if err := newSpace.RecoverAllocationsFromFileSize(); err != nil {
 		_ = newFile.Close()
-		_ = os.Rename(newPath, oldPath)
+		_ = ibd.RenameTablespace(newPath, oldPath)
 		reopenOld()
 		return fmt.Errorf("recover renamed tablespace failed: %v", err)
 	}

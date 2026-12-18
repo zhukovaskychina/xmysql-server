@@ -117,7 +117,8 @@ type TablespaceHandle struct {
 
 // StorageManager implements the storage management interface
 type StorageManager struct {
-	mu sync.RWMutex
+	pageRedo *RedoLogManager
+	mu       sync.RWMutex
 
 	closeOnce sync.Once
 	closeErr  error
@@ -317,13 +318,22 @@ func (sm *StorageManager) CloseSpace(spaceID uint32) error {
 }
 
 func (sm *StorageManager) DeleteSpace(spaceID uint32) error {
+	if sm != nil && sm.pageRedo != nil {
+		w := sm.pageRedo.pages
+		w.gate.Lock()
+		defer w.gate.Unlock()
+		if err := w.checkpointLocked(); err != nil {
+			return err
+		}
+	}
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 
 	if _, err := sm.spaceMgr.GetSpace(spaceID); err != nil {
 		return fmt.Errorf("failed to get space %d: %v", spaceID, err)
 	}
-	if err := sm.Flush(); err != nil {
+	// The WAL gate is already held and drained by checkpointLocked.
+	if err := sm.flushLegacyPages(); err != nil {
 		return fmt.Errorf("failed to flush space %d: %v", spaceID, err)
 	}
 
@@ -394,9 +404,13 @@ func (sm *StorageManager) BeginTransaction() (uint64, error) {
 }
 
 func (sm *StorageManager) CommitTransaction(txID uint64) error {
-	// 实现事务提交逻辑
-	// 1. 刷新所有脏页
-	if err := sm.Flush(); err != nil {
+	// Tree MTRs are already durable. A transaction commit must not force a checkpoint.
+	if sm.pageRedo != nil {
+		if err := sm.pageRedo.PageRedoError(); err != nil {
+			return err
+		}
+	}
+	if err := sm.flushLegacyPages(); err != nil {
 		return fmt.Errorf("failed to flush during commit: %v", err)
 	}
 
@@ -1143,7 +1157,25 @@ func (sm *StorageManager) GetPage(spaceID, pageNo uint32) (basic.IPage, error) {
 		return nil, fmt.Errorf("page manager is not initialized")
 	}
 
-	// 直接使用DefaultPageManager获取页面
+	// Legacy consumers must see the same committed XBP2 image as the tree,
+	// even after its decoded page or its buffer pool entry has been evicted.
+	if sm.pageRedo != nil && sm.bufferPoolMgr != nil {
+		data, err := sm.bufferPoolMgr.readTreeImage(spaceID, pageNo)
+		if err == nil && treeFormat(data) {
+			if err := verifyImage(data, pageNo); err != nil {
+				return nil, err
+			}
+			if pageField(data, 34) != spaceID {
+				return nil, fmt.Errorf("tree page %d:%d belongs to another space", spaceID, pageNo)
+			}
+			p := &defaultPage{pageID: pageNo, spaceID: spaceID, pageType: basic.PageTypeIndex, size: uint32(len(data)), data: data, lsn: imageLSN(data), state: basic.PageStateActive}
+			if frame, ok := sm.bufferPoolMgr.pendingTree(spaceID, pageNo); ok && frame.endLSN == p.lsn {
+				p.MarkDirty()
+			}
+			return p, nil
+		}
+	}
+
 	return sm.pageMgr.GetPage(spaceID, pageNo)
 }
 
@@ -1207,11 +1239,19 @@ func (sm *StorageManager) Rollback(tx basic.Transaction) error {
 
 // Flush flushes all changes to disk
 func (sm *StorageManager) Flush() error {
+	if err := sm.flushLegacyPages(); err != nil {
+		return err
+	}
+	if r := sm.pageRedo; r != nil && !r.closed.Load() {
+		return r.CheckpointPages()
+	}
+	return nil
+}
+
+func (sm *StorageManager) flushLegacyPages() error {
 	if sm == nil || sm.pageMgr == nil {
 		return fmt.Errorf("page manager is not initialized")
 	}
-
-	// Use page manager to flush all pages
 	return sm.pageMgr.FlushAll()
 }
 
@@ -1245,8 +1285,8 @@ func (sm *StorageManager) closeResources() error {
 	spaceMgr := sm.spaceMgr
 	sm.mu.RUnlock()
 
-	// Flush all changes
-	if err := sm.Flush(); err != nil {
+	// The optimized pool drains below, before the final WAL checkpoint.
+	if err := sm.flushLegacyPages(); err != nil {
 		return fmt.Errorf("failed to flush during close: %v", err)
 	}
 	if err := sm.persistCompressionPolicy(); err != nil {
@@ -1272,6 +1312,10 @@ func (sm *StorageManager) closeResources() error {
 		}
 	}
 
+	var checkpointErr error
+	if sm.pageRedo != nil && !sm.pageRedo.closed.Load() && sm.pageRedo.pages.status() == nil {
+		checkpointErr = sm.pageRedo.CheckpointPages()
+	}
 	// Close space manager
 	if spaceMgr == nil {
 		return fmt.Errorf("space manager is not initialized")
@@ -1279,8 +1323,7 @@ func (sm *StorageManager) closeResources() error {
 	if err := spaceMgr.Close(); err != nil {
 		return fmt.Errorf("failed to close space manager: %v", err)
 	}
-
-	return nil
+	return checkpointErr
 }
 
 // ============ 存储优化功能 ============
@@ -1585,6 +1628,14 @@ func (sm *StorageManager) ImportTablespace(name string, spaceID uint32) (*Tables
 // identity. The concrete space manager performs the handle-safe physical file
 // move; this method keeps StorageManager's logical handle map in sync.
 func (sm *StorageManager) RenameTablespace(oldName, newName string) error {
+	if sm != nil && sm.pageRedo != nil {
+		w := sm.pageRedo.pages
+		w.gate.Lock()
+		defer w.gate.Unlock()
+		if err := w.checkpointLocked(); err != nil {
+			return err
+		}
+	}
 	if sm == nil {
 		return fmt.Errorf("storage manager is nil")
 	}
@@ -1620,6 +1671,14 @@ func (sm *StorageManager) RenameTablespace(oldName, newName string) error {
 // callers must discard or detach that table first, matching MySQL's safety
 // boundary for general tablespaces.
 func (sm *StorageManager) DropTablespace(name string) error {
+	if sm != nil && sm.pageRedo != nil {
+		w := sm.pageRedo.pages
+		w.gate.Lock()
+		defer w.gate.Unlock()
+		if err := w.checkpointLocked(); err != nil {
+			return err
+		}
+	}
 	if sm == nil {
 		return fmt.Errorf("storage manager is nil")
 	}
@@ -1644,7 +1703,7 @@ func (sm *StorageManager) DropTablespace(name string) error {
 			}
 		}
 	}
-	if err := sm.Flush(); err != nil {
+	if err := sm.flushLegacyPages(); err != nil {
 		return fmt.Errorf("flush tablespace %s before drop failed: %v", name, err)
 	}
 	if err := sm.spaceMgr.DropTableSpace(handle.SpaceID); err != nil {
@@ -1904,7 +1963,19 @@ func (spa *StorageProviderAdapter) RollbackTransaction(txID uint64) error {
 
 // Sync 同步数据到磁盘
 func (spa *StorageProviderAdapter) Sync(spaceID uint32) error {
+	if spa.spaceManager != nil {
+		space, err := spa.spaceManager.GetSpace(spaceID)
+		if err != nil {
+			return err
+		}
+		if file, ok := space.(interface{ Sync() error }); ok {
+			return file.Sync()
+		}
+	}
 	if spa.sm != nil {
+		if spa.sm.pageRedo != nil {
+			return fmt.Errorf("tablespace %d has no physical sync implementation", spaceID)
+		}
 		return spa.sm.Sync(spaceID)
 	}
 	return nil

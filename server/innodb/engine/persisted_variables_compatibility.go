@@ -154,6 +154,10 @@ func (e *XMySQLExecutor) executePersistedVariableStatement(ctx *ExecutionContext
 			return true, definitionErr
 		}
 		value = normalizePersistedSystemVariableValue(definition, value)
+		value, valueErr = definition.NormalizeGlobalValue(value)
+		if valueErr != nil {
+			return true, valueErr
+		}
 		assignments = append(assignments, assignment{name: cleanName, value: value, definition: definition})
 	}
 	persistOnly := stmt.PersistOnly

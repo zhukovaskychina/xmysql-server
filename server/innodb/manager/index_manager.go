@@ -19,7 +19,8 @@ import (
 
 // IndexManager 管理表的索引
 type IndexManager struct {
-	mu sync.RWMutex
+	loadTableFile func(string, string) (*metadata.TableMeta, error)
+	mu            sync.RWMutex
 
 	// 索引映射: index_id -> index
 	indexes map[uint64]*Index
@@ -471,6 +472,9 @@ func (im *IndexManager) UpdateKey(indexID uint64, oldKey, newKey interface{}, ne
 
 // DeleteKey 删除索引项
 func (im *IndexManager) DeleteKey(indexID uint64, key interface{}) error {
+	return im.deleteForTx(indexID, key, 0)
+}
+func (im *IndexManager) deleteForTx(indexID uint64, key interface{}, tx int64) error {
 	im.mu.Lock()
 	defer im.mu.Unlock()
 
@@ -494,7 +498,7 @@ func (im *IndexManager) DeleteKey(indexID uint64, key interface{}) error {
 	if deleter, ok := btreeManager.(interface {
 		Delete(ctx context.Context, key interface{}) error
 	}); ok {
-		if err := deleter.Delete(ctx, key); err != nil {
+		if err := deleter.Delete(WithDeleteOwner(ctx, tx), key); err != nil {
 			return fmt.Errorf("failed to delete key: %v", err)
 		}
 	} else {
@@ -582,6 +586,14 @@ func (im *IndexManager) RangeSearch(indexID uint64, startKey, endKey interface{}
 // RangeSearch API intentionally exposes values only, so this method is
 // available when the table uses the enhanced index manager.
 func (im *IndexManager) RangeSearchEntries(indexID uint64, startKey, endKey []byte) ([]IndexRecord, error) {
+	adapter, err := im.secondaryAdapter(indexID)
+	if err != nil {
+		return nil, err
+	}
+	return adapter.GetEnhancedManager().RangeSearch(context.Background(), adapter.defaultIndexID, startKey, endKey)
+}
+
+func (im *IndexManager) secondaryAdapter(indexID uint64) (*EnhancedBTreeAdapter, error) {
 	im.mu.RLock()
 	index := im.indexes[indexID]
 	if index == nil {
@@ -601,9 +613,7 @@ func (im *IndexManager) RangeSearchEntries(indexID uint64, startKey, endKey []by
 	if !ok || adapter.GetEnhancedManager() == nil {
 		return nil, fmt.Errorf("index %d does not expose durable key records", indexID)
 	}
-	// EnhancedBTreeAdapter is the table-level compatibility facade; its
-	// legacy RangeSearch path uses the adapter's default index ID as well.
-	return adapter.GetEnhancedManager().RangeSearch(context.Background(), adapter.defaultIndexID, startKey, endKey)
+	return adapter, nil
 }
 
 // InitializeSecondaryIndex loads the durable leaf-page chain before its first
@@ -924,6 +934,9 @@ func (im *IndexManager) SyncSecondaryIndexesOnUpdateWithPrimaryKeyAndUniqueCheck
 	oldPrimaryKeyValue, newPrimaryKeyValue []byte,
 	enforceUnique bool,
 ) error {
+	return im.UpdateSecondaryForTx(tableID, oldRowData, newRowData, oldPrimaryKeyValue, newPrimaryKeyValue, enforceUnique, 0)
+}
+func (im *IndexManager) UpdateSecondaryForTx(tableID uint64, oldRowData, newRowData map[string]interface{}, oldPrimaryKeyValue, newPrimaryKeyValue []byte, enforceUnique bool, tx int64) error {
 	// 先获取二级索引列表（需要读锁）
 	im.mu.RLock()
 	secondaryIndexes := im.getSecondaryIndexesByTable(tableID)
@@ -964,7 +977,7 @@ func (im *IndexManager) SyncSecondaryIndexesOnUpdateWithPrimaryKeyAndUniqueCheck
 
 		// 更新二级索引。关闭 UNIQUE_CHECKS 时，兼容此前已按非唯一
 		// 形状写入的重复行；新键始终使用本次请求的形状。
-		if err := im.DeleteKey(idx.IndexID, oldIndexKey); err != nil {
+		if err := im.deleteForTx(idx.IndexID, oldIndexKey, tx); err != nil {
 			if !(idx.IsUnique && !enforceUnique && strings.Contains(strings.ToLower(err.Error()), "record not found")) {
 				return fmt.Errorf("update secondary index %d failed: delete old key: %v", idx.IndexID, err)
 			}
@@ -973,7 +986,7 @@ func (im *IndexManager) SyncSecondaryIndexesOnUpdateWithPrimaryKeyAndUniqueCheck
 			if err != nil {
 				return fmt.Errorf("encode fallback old index key for index %d failed: %v", idx.IndexID, err)
 			}
-			if err := im.DeleteKey(idx.IndexID, oldIndexKey); err != nil {
+			if err := im.deleteForTx(idx.IndexID, oldIndexKey, tx); err != nil {
 				return fmt.Errorf("update secondary index %d failed: delete fallback old key: %v", idx.IndexID, err)
 			}
 		}
@@ -987,6 +1000,9 @@ func (im *IndexManager) SyncSecondaryIndexesOnUpdateWithPrimaryKeyAndUniqueCheck
 
 // SyncSecondaryIndexesOnDelete 在DELETE时同步所有二级索引
 func (im *IndexManager) SyncSecondaryIndexesOnDelete(tableID uint64, rowData map[string]interface{}, primaryKeyValue []byte) error {
+	return im.DeleteSecondaryForTx(tableID, rowData, primaryKeyValue, 0)
+}
+func (im *IndexManager) DeleteSecondaryForTx(tableID uint64, rowData map[string]interface{}, primaryKeyValue []byte, tx int64) error {
 	// 先获取二级索引列表（需要读锁）
 	im.mu.RLock()
 	secondaryIndexes := im.getSecondaryIndexesByTable(tableID)
@@ -1008,7 +1024,7 @@ func (im *IndexManager) SyncSecondaryIndexesOnDelete(tableID uint64, rowData map
 		}
 
 		// 从二级索引删除
-		if err := im.DeleteKey(idx.IndexID, indexKey); err != nil {
+		if err := im.deleteForTx(idx.IndexID, indexKey, tx); err != nil {
 			return fmt.Errorf("delete from secondary index %d failed: %v", idx.IndexID, err)
 		}
 	}
@@ -1362,6 +1378,13 @@ func (im *IndexManager) expectedSecondaryIndexEntries(ctx context.Context, index
 	return buildSecondaryIndexEntriesFromRepairRows(index.TableID, tableMeta, rows, index)
 }
 
+// SetTableFileLoader gives validation and repair the same .frm fallback as SQL.
+func (im *IndexManager) SetTableFileLoader(load func(string, string) (*metadata.TableMeta, error)) {
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	im.loadTableFile = load
+}
+
 func (im *IndexManager) secondaryIndexTableContext(ctx context.Context, index *Index) (*TableStorageInfo, *metadata.TableMeta, basic.BPlusTreeManager, error) {
 	if !im.canRebuildDurableSecondaryIndex(index) {
 		return nil, nil, nil, fmt.Errorf("index %d does not have durable secondary index storage context", index.IndexID)
@@ -1373,6 +1396,9 @@ func (im *IndexManager) secondaryIndexTableContext(ctx context.Context, index *I
 		return nil, nil, nil, err
 	}
 	tableMeta, err := im.storageManager.GetTableManager().GetTableMetadata(ctx, tableInfo.SchemaName, tableInfo.TableName)
+	if err != nil && im.loadTableFile != nil {
+		tableMeta, err = im.loadTableFile(tableInfo.SchemaName, tableInfo.TableName)
+	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -1565,15 +1591,10 @@ func decodeClusteredRecordForIndexRepair(data []byte, tableMeta *metadata.TableM
 	if !strings.HasPrefix(string(data), magic) {
 		return nil, false, nil
 	}
-	if len(data) < len(magic)+1+2 {
-		return nil, false, fmt.Errorf("clustered record payload too short")
+	offset, _, _, err := basic.ClusteredHeader(data)
+	if err != nil {
+		return nil, false, err
 	}
-
-	offset := len(magic)
-	if data[offset] != 1 {
-		return nil, false, fmt.Errorf("unsupported clustered record version: %d", data[offset])
-	}
-	offset++
 	columnCount := binary.BigEndian.Uint16(data[offset : offset+2])
 	offset += 2
 	if int(columnCount) != len(tableMeta.Columns) {
@@ -1641,7 +1662,9 @@ func decodeClusteredRepairValue(valueType byte, data []byte) (interface{}, error
 		}
 	case 5:
 		return string(data), nil
-	case 6:
+	case 8:
+		return basic.OffPageRefFromBytes(data)
+	case 6, 7:
 		return append([]byte(nil), data...), nil
 	default:
 		return nil, fmt.Errorf("unknown clustered value type %d", valueType)

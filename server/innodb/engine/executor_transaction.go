@@ -237,6 +237,13 @@ func (e *XMySQLExecutor) executeTransactionCommand(ctx *ExecutionContext, cmd st
 			session.SessionContext().SetInTransaction(true)
 			e.markPerformanceSchemaTransactionStart(session)
 			e.recordActiveTransactionDelta(session, 1)
+			if strings.Contains(strings.ToLower(strings.Join(strings.Fields(ctx.RawQuery), " ")), "with consistent snapshot") {
+				ensureTransactionSnapshot(session)
+				if transactionSnapshotCaptured(session) {
+					_, release := e.withSQLReadView(context.Background(), session)
+					release()
+				}
+			}
 		case "commit", "rollback":
 			wasInTransaction, _ := session.GetParamByName("in_transaction").(bool)
 			hadInsertUpdate := sessionTransactionHasInsertUpdate(session)
@@ -880,10 +887,23 @@ func (e *XMySQLExecutor) recordTransactionDMLChanges(session server.MySQLServerS
 	}
 	state := e.sessionTransactionState(session)
 	e.ensureTransactionCommitKey(session, state)
-	state.Changes = append(state.Changes, changes...)
-	if txn, ok := session.GetParamByName(clientStorageTransactionContextKey).(*StorageTransactionContext); ok && txn != nil {
-		registerPendingClientTransactionChanges(txn, changes)
+	txn, _ := session.GetParamByName(clientStorageTransactionContextKey).(*StorageTransactionContext)
+	if txn == nil {
+		txn, _ = session.GetParamByName(replicationStorageTransactionContextKey).(*StorageTransactionContext)
 	}
+	if txn != nil {
+		if e.txManager != nil {
+			lsn := e.txManager.GetUndoLogManager().GetCurrentLSN(int64(txn.TransactionID))
+			for i := range changes {
+				changes[i].physical = txn.clusteredTables[strings.ToLower(changes[i].tableName)]
+				changes[i].undoLSN = lsn
+			}
+		}
+		if !replaying {
+			registerPendingClientTransactionChanges(txn, changes)
+		}
+	}
+	state.Changes = append(state.Changes, changes...)
 	if !replaying {
 		if statement, ok := session.GetParamByName("replication_current_statement").(replication.Statement); ok && strings.TrimSpace(statement.SQL) != "" {
 			appendReplicationStatement(state, statement)
@@ -920,12 +940,30 @@ func (e *XMySQLExecutor) rollbackSessionTransaction(session server.MySQLServerSe
 	if err != nil {
 		return err
 	}
+	txn, _ := session.GetParamByName(clientStorageTransactionContextKey).(*StorageTransactionContext)
+	if txn != nil && len(txn.clusteredTables) > 0 && e.txManager != nil {
+		var lsn uint64
+		if offset > 0 {
+			lsn = state.Changes[offset-1].undoLSN
+		}
+		if err := e.txManager.GetUndoLogManager().PartialRollback(int64(txn.TransactionID), lsn); err != nil {
+			return err
+		}
+	}
 	for i := len(state.Changes) - 1; i >= offset; i-- {
+		if state.Changes[i].physical {
+			continue
+		}
 		if err := rollbackDMLChange(dml, state.Changes[i]); err != nil {
 			return err
 		}
 	}
 	state.Changes = state.Changes[:offset]
+	if txn != nil {
+		pendingClientTransactionChanges.Lock()
+		pendingClientTransactionChanges.items[txn] = append([]transactionDMLChange(nil), state.Changes...)
+		pendingClientTransactionChanges.Unlock()
+	}
 	session.SetParamByName("transaction_dml_state", state)
 	return nil
 }

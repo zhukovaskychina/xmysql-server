@@ -26,6 +26,17 @@ const (
 	clusteredRecordOffPageRef = byte(8)
 )
 
+// Version 2 adds the writing transaction and a stable logical Undo pointer.
+// XIR1 version 1 stays readable and represents an already visible base row.
+func stampClusteredRow(raw []byte, tx int64, ptr uint64) []byte {
+	out := make([]byte, 5, len(raw)+16)
+	copy(out, raw[:5])
+	out[4] = 2
+	out = binary.BigEndian.AppendUint64(out, uint64(tx))
+	out = binary.BigEndian.AppendUint64(out, ptr)
+	return append(out, raw[5:]...)
+}
+
 // EncodeClusteredRecord encodes a clustered row using table column order.
 func EncodeClusteredRecord(row *InsertRowData, tableMeta *metadata.TableMeta) ([]byte, error) {
 	if row == nil {
@@ -93,19 +104,10 @@ func decodeClusteredRecord(data []byte, tableMeta *metadata.TableMeta, projectio
 	if tableMeta == nil {
 		return nil, fmt.Errorf("table metadata is nil")
 	}
-	if len(data) < len(clusteredRecordMagic)+1+2 {
-		return nil, fmt.Errorf("clustered record payload too short")
+	offset, tx, ptr, err := basic.ClusteredHeader(data)
+	if err != nil {
+		return nil, err
 	}
-	if string(data[:len(clusteredRecordMagic)]) != clusteredRecordMagic {
-		return nil, fmt.Errorf("invalid clustered record magic")
-	}
-
-	offset := len(clusteredRecordMagic)
-	if data[offset] != clusteredRecordVersion {
-		return nil, fmt.Errorf("unsupported clustered record version: %d", data[offset])
-	}
-	offset++
-
 	columnCount := binary.BigEndian.Uint16(data[offset : offset+2])
 	offset += 2
 	if int(columnCount) > len(tableMeta.Columns) {
@@ -113,6 +115,7 @@ func decodeClusteredRecord(data []byte, tableMeta *metadata.TableMeta, projectio
 	}
 
 	row := &InsertRowData{
+		DBTrxID: tx, DBRollPtr: ptr,
 		ColumnValues: make(map[string]interface{}, len(tableMeta.Columns)),
 		ColumnTypes:  make(map[string]metadata.DataType, len(tableMeta.Columns)),
 	}

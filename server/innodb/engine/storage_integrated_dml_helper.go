@@ -55,7 +55,7 @@ func (dml *StorageIntegratedDMLExecutor) generatePrimaryKey(row *InsertRowData, 
 			continue
 		}
 		if value, exists := row.ColumnValues[col.Name]; exists && value != nil {
-			if col.IsAutoIncrement {
+			if col.IsAutoIncrement && !row.autoIncrementReserved {
 				if numericValue, ok := autoIncrementValueAsUint64(value); ok {
 					if err := observeAutoIncrementValue(dml.dataDir, dml.schemaName, dml.tableName, col.Name, numericValue); err != nil {
 						return nil, err
@@ -357,6 +357,9 @@ func (dml *StorageIntegratedDMLExecutor) beginStorageTransaction(ctx context.Con
 			return shared, nil
 		}
 		if shared, ok := ctx.Value(clientStorageTransactionContextKey).(*StorageTransactionContext); ok && shared != nil {
+			if dml.txManager != nil {
+				dml.statementUndoLSN = dml.txManager.GetUndoLogManager().GetCurrentLSN(int64(shared.TransactionID))
+			}
 			// A normal client transaction supplies one physical transaction for
 			// every DML statement until COMMIT or ROLLBACK.
 			return shared, nil
@@ -367,6 +370,7 @@ func (dml *StorageIntegratedDMLExecutor) beginStorageTransaction(ctx context.Con
 		return nil, fmt.Errorf("transaction manager is not initialized for storage-integrated DML")
 	}
 
+	dml.statementUndoLSN = 0
 	// 创建事务上下文
 	txnContext := &StorageTransactionContext{
 		StartTime:     time.Now(),
@@ -450,13 +454,18 @@ func (dml *StorageIntegratedDMLExecutor) commitStorageTransaction(ctx context.Co
 		}
 	}
 
+	if (dml.txManager == nil || txnCtx.RealTransaction == nil) && txnCtx.BeforeRealCommit != nil {
+		if err := txnCtx.BeforeRealCommit(); err != nil {
+			return err
+		}
+	}
 	// 如果有真实事务，先提交真实事务
 	if dml.txManager != nil && txnCtx.RealTransaction != nil {
 		// 使用事务管理器提交真实事务
-		err := dml.txManager.Commit(txnCtx.RealTransaction)
+		err := dml.txManager.CommitWithJournal(txnCtx.RealTransaction, txnCtx.BeforeRealCommit)
 		if err != nil {
 			logger.Errorf(" 事务管理器提交失败: %v", err)
-			return fmt.Errorf("事务管理器提交失败: %v", err)
+			return fmt.Errorf("事务管理器提交失败: %w", err)
 		}
 
 		logger.Debugf(" 事务管理器提交成功: TrxID=%d, Duration=%v",
@@ -469,6 +478,7 @@ func (dml *StorageIntegratedDMLExecutor) commitStorageTransaction(ctx context.Co
 		txnCtx.Status = "COMMITTED"
 		txnCtx.EndTime = time.Now()
 		postCommit := txnCtx.AfterRealCommit
+		txnCtx.BeforeRealCommit = nil
 		txnCtx.AfterRealCommit = nil
 		if postCommit != nil {
 			if err := postCommit(txnCtx); err != nil {
@@ -526,6 +536,9 @@ func (dml *StorageIntegratedDMLExecutor) commitStorageTransaction(ctx context.Co
 
 // rollbackStorageTransaction 回滚存储事务
 func (dml *StorageIntegratedDMLExecutor) rollbackStorageTransaction(ctx context.Context, txn interface{}) error {
+	if t, ok := txn.(*StorageTransactionContext); ok && t != nil && t.Session != nil && ctx != nil && ctx.Value(replicationStorageTransactionContextKey) == nil && !storageTransactionForceCommit(ctx) && dml.txManager != nil && len(t.clusteredTables) > 0 {
+		return dml.txManager.GetUndoLogManager().PartialRollback(int64(t.TransactionID), dml.statementUndoLSN)
+	}
 	logger.Debugf("🔄 回滚存储引擎事务")
 	if ctx != nil {
 		if shared, ok := ctx.Value(replicationStorageTransactionContextKey).(*StorageTransactionContext); ok && shared != nil && txn == shared {
@@ -598,14 +611,16 @@ func (dml *StorageIntegratedDMLExecutor) rollbackStorageTransaction(ctx context.
 
 // StorageTransactionContext 存储事务上下文
 type StorageTransactionContext struct {
-	TransactionID   uint64
-	StartTime       time.Time
-	EndTime         time.Time
-	Status          string               // ACTIVE, COMMITTED, ROLLED_BACK
-	ModifiedPages   map[string]uint32    // "spaceID:pageNo" -> pageNo
-	RealTransaction *manager.Transaction // 真实的事务对象（如果使用事务管理器）
-	Session         server.MySQLServerSession
-	DataDir         string
+	clusteredTables  map[string]bool
+	TransactionID    uint64
+	StartTime        time.Time
+	EndTime          time.Time
+	Status           string               // ACTIVE, COMMITTED, ROLLED_BACK
+	ModifiedPages    map[string]uint32    // "spaceID:pageNo" -> pageNo
+	RealTransaction  *manager.Transaction // 真实的事务对象（如果使用事务管理器）
+	Session          server.MySQLServerSession
+	DataDir          string
+	BeforeRealCommit func() error
 	// AfterRealCommit runs immediately after the real transaction manager has
 	// accepted the commit, before dirty pages are flushed. It is the narrow
 	// durable publication barrier used by client and replication transactions.
@@ -661,6 +676,7 @@ func (dml *StorageIntegratedDMLExecutor) scanRowsForTableConditions(
 	tableMeta *metadata.TableMeta,
 	tableStorageInfo *manager.TableStorageInfo,
 	btreeManager basic.BPlusTreeManager,
+	predicate ...*sqlparser.Where,
 ) ([]*RowUpdateInfo, error) {
 	if btreeManager == nil {
 		return nil, fmt.Errorf("B+树管理器未初始化")
@@ -668,6 +684,9 @@ func (dml *StorageIntegratedDMLExecutor) scanRowsForTableConditions(
 
 	scanner := NewClusteredIndexScanner(btreeManager, tableMeta)
 	scanner.SetVectorLoader(newOffPageVectorLoader(dml.storageManager))
+	if len(predicate) == 1 {
+		scanner.candidateKeys = primaryProbe(tableMeta, predicate[0])
+	}
 	rows, err := scanner.ScanWithStorageKeys(ctx, whereConditions)
 	if err != nil {
 		return nil, err
@@ -1511,6 +1530,43 @@ func (dml *StorageIntegratedDMLExecutor) validateUniqueConstraints(
 		return nil
 	}
 
+	// For a single integer primary key the physical locator is its decimal
+	// encoding. Composite, floating, and secondary unique keys retain the
+	// general validation path, including its value-comparison semantics.
+	if fetcher, ok := btreeManager.(clusteredKeyFetcher); ok && len(tableMeta.PrimaryKey) == 1 {
+		name := tableMeta.PrimaryKey[0]
+		primaryOnly := true
+		for _, set := range uniqueSets {
+			if len(set) != 1 || !strings.EqualFold(set[0], name) {
+				primaryOnly = false
+				break
+			}
+		}
+		if col := findColumnMeta(tableMeta, name); primaryOnly && col != nil && col.IsPrimary {
+			switch col.Type {
+			case metadata.TypeTinyInt, metadata.TypeSmallInt, metadata.TypeMediumInt, metadata.TypeInt, metadata.TypeBigInt:
+				keys := make(map[string]struct{}, len(insertRows))
+				for _, row := range insertRows {
+					value, _ := lookupDMLRowValue(row.ColumnValues, name)
+					if value != nil {
+						keys[fmt.Sprint(value)] = struct{}{}
+					}
+				}
+				if len(keys) == 0 {
+					return nil
+				}
+				hits, err := fetcher.FetchByStorageKeys(ctx, keys)
+				if err != nil {
+					return err
+				}
+				if len(hits) > 0 {
+					key, _ := storageKeyToBytes(hits[0].GetPrimaryKey().Raw())
+					return fmt.Errorf("Duplicate entry '%s' for key 'PRIMARY'", key)
+				}
+				return nil
+			}
+		}
+	}
 	seen := make(map[string]struct{})
 	for _, row := range insertRows {
 		for _, colName := range uniqueColumns {
@@ -1745,6 +1801,9 @@ func (dml *StorageIntegratedDMLExecutor) validateUpdateConstraints(
 	}
 	if err := validateUpdatedRowsUniqueWithinBatch(updatedRows, tableMeta); err != nil {
 		return err
+	}
+	if unchangedUniqueKeys(tableMeta, oldRows, updatedRows) {
+		return nil
 	}
 
 	existingRows, err := dml.scanRowsForConditions(ctx, nil, tableMeta, tableStorageInfo, btreeManager)

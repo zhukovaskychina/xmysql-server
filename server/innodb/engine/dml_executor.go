@@ -310,8 +310,11 @@ func extractTxnIDFromAny(txn interface{}) uint64 {
 
 // InsertRowData 插入行数据结构
 type InsertRowData struct {
-	ColumnValues map[string]interface{}
-	ColumnTypes  map[string]metadata.DataType
+	DBTrxID               int64
+	DBRollPtr             uint64
+	autoIncrementReserved bool
+	ColumnValues          map[string]interface{}
+	ColumnTypes           map[string]metadata.DataType
 }
 
 // RowUpdateInfo 行更新信息

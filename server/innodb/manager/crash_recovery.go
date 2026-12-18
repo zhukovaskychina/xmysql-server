@@ -439,8 +439,8 @@ func (cr *CrashRecovery) redoLogEntry(entry *RedoLogEntry) error {
 	case LOG_TYPE_TXN_BEGIN, LOG_TYPE_TXN_COMMIT, LOG_TYPE_TXN_ROLLBACK, LOG_TYPE_TXN_SAVEPOINT:
 		// 事务控制日志在分析阶段已处理，重做阶段不需要处理
 		return nil
-	case LOG_TYPE_CHECKPOINT:
-		// 检查点日志不需要重做
+	case LOG_TYPE_CHECKPOINT, logUnifiedWatermark:
+		// 检查点和回滚指针分配水位不修改数据页
 		return nil
 	default:
 		// 未知类型的日志，记录警告但不中断恢复

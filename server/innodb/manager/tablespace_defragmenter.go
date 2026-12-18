@@ -320,13 +320,35 @@ func (tdf *TablespaceDefragmenter) IsRunning() bool {
 // GetCurrentStats 获取当前统计信息
 func (tdf *TablespaceDefragmenter) GetCurrentStats() *DefragmentationStats {
 	tdf.RLock()
-	defer tdf.RUnlock()
-	if tdf.currentStats == nil {
+	s := tdf.currentStats
+	tdf.RUnlock()
+	if s == nil {
 		return nil
 	}
-	// 返回副本
-	stats := *tdf.currentStats
-	return &stats
+	// The defragmenter protects the pointer. The worker updates its fields
+	// under the stats lock. Never copy the live mutex into a snapshot.
+	s.RLock()
+	defer s.RUnlock()
+	return &DefragmentationStats{
+		StartTime:         s.StartTime,
+		EndTime:           s.EndTime,
+		Duration:          s.Duration,
+		Mode:              s.Mode,
+		Status:            s.Status,
+		Progress:          s.Progress,
+		PagesProcessed:    s.PagesProcessed,
+		PagesRelocated:    s.PagesRelocated,
+		ExtentsProcessed:  s.ExtentsProcessed,
+		ExtentsFreed:      s.ExtentsFreed,
+		SpaceReclaimed:    s.SpaceReclaimed,
+		PagesPerSecond:    s.PagesPerSecond,
+		BytesPerSecond:    s.BytesPerSecond,
+		AveragePageTime:   s.AveragePageTime,
+		TotalIOOperations: s.TotalIOOperations,
+		Errors:            s.Errors,
+		Warnings:          s.Warnings,
+		LastError:         s.LastError,
+	}
 }
 
 // analyzeExtents 分析extent状态
@@ -508,17 +530,15 @@ func (tdf *TablespaceDefragmenter) Defragment(ctx context.Context, spaceID uint3
 	}
 
 	// 更新统计
+	stats.Lock()
 	stats.EndTime = time.Now()
 	stats.Duration = stats.EndTime.Sub(stats.StartTime).Milliseconds()
 	if err != nil {
 		stats.Status = "failed"
 		stats.LastError = err.Error()
-		logger.Errorf("❌ [Defragmenter] Defragmentation failed: %v", err)
 	} else {
 		stats.Status = "completed"
 		stats.Progress = 100.0
-		logger.Infof("✅ [Defragmenter] Defragmentation completed: reclaimed=%d bytes, duration=%dms",
-			stats.SpaceReclaimed, stats.Duration)
 	}
 
 	// 计算性能指标
@@ -530,6 +550,13 @@ func (tdf *TablespaceDefragmenter) Defragment(ctx context.Context, spaceID uint3
 		stats.AveragePageTime = stats.Duration * 1000 / int64(stats.PagesProcessed) // 微秒
 	}
 
+	reclaimed, duration := stats.SpaceReclaimed, stats.Duration
+	stats.Unlock()
+	if err != nil {
+		logger.Errorf("❌ [Defragmenter] Defragmentation failed: %v", err)
+	} else {
+		logger.Infof("✅ [Defragmenter] Defragmentation completed: reclaimed=%d bytes, duration=%dms", reclaimed, duration)
+	}
 	return err
 }
 
@@ -559,7 +586,9 @@ func (tdf *TablespaceDefragmenter) defragmentOnline(ctx context.Context, spaceID
 		// 获取extent
 		ext, err := tdf.extentManager.GetExtent(extentID)
 		if err != nil {
+			stats.Lock()
 			stats.Warnings++
+			stats.Unlock()
 			continue
 		}
 
@@ -570,14 +599,18 @@ func (tdf *TablespaceDefragmenter) defragmentOnline(ctx context.Context, spaceID
 
 		// 整理extent
 		if err := tdf.defragmentExtent(ctx, ext, stats); err != nil {
+			stats.Lock()
 			stats.Errors++
 			stats.LastError = err.Error()
+			stats.Unlock()
 			logger.Warnf("⚠️ Failed to defragment extent %d: %v", extentID, err)
 			continue
 		}
 
+		stats.Lock()
 		stats.ExtentsProcessed++
 		stats.Progress = float64(extentID+1) / float64(totalExtents) * 100
+		stats.Unlock()
 
 		// IO节流
 		if tdf.config.IOThrottleDelay > 0 {
@@ -629,7 +662,9 @@ func (tdf *TablespaceDefragmenter) defragmentIncremental(ctx context.Context, sp
 		for extentID := startExtent; extentID < endExtent; extentID++ {
 			ext, err := tdf.extentManager.GetExtent(extentID)
 			if err != nil {
+				stats.Lock()
 				stats.Warnings++
+				stats.Unlock()
 				continue
 			}
 
@@ -638,14 +673,20 @@ func (tdf *TablespaceDefragmenter) defragmentIncremental(ctx context.Context, sp
 			}
 
 			if err := tdf.defragmentExtent(ctx, ext, stats); err != nil {
+				stats.Lock()
 				stats.Errors++
+				stats.Unlock()
 				continue
 			}
 
+			stats.Lock()
 			stats.ExtentsProcessed++
+			stats.Unlock()
 		}
 
+		stats.Lock()
 		stats.Progress = float64(endExtent) / float64(totalExtents) * 100
+		stats.Unlock()
 
 		// 批次间隔
 		if tdf.config.IncrementalInterval > 0 {
@@ -680,6 +721,8 @@ func (tdf *TablespaceDefragmenter) defragmentExtent(ctx context.Context, ext *ex
 	}
 
 	// 更新统计
+	stats.Lock()
+	defer stats.Unlock()
 	stats.PagesProcessed += 64         // 每个extent 64页
 	stats.SpaceReclaimed += 16384 * 10 // 假设回收10个页面
 	stats.TotalIOOperations += 2       // 读+写

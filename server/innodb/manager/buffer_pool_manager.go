@@ -35,6 +35,7 @@ const (
 // BufferPoolConfig 缓冲池配置
 type BufferPoolConfig struct {
 	// 基本配置
+	Instances     uint32        // Optimized LRU shards. Zero selects a count from the page budget.
 	PoolSize      uint32        // 缓冲池大小（页数）
 	PageSize      uint32        // 页面大小（字节）
 	FlushInterval time.Duration // 刷新间隔

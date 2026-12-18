@@ -160,11 +160,15 @@ func TestFilePerTableTablespaceDiscardAndImportRoundTrip(t *testing.T) {
 	mustExecSQL(t, executor, "app", "create table ledger (id int primary key)")
 	mustExecSQL(t, executor, "app", "insert into ledger values (7), (9)")
 
+	// A live .ibd alone need not contain the most recent committed MTR.
+	owner := newTestMySQLSession()
+	mustExecSessionSQL(t, executor, owner, "app", "flush tables ledger with read lock")
 	dataPath := filepath.Join(executor.GetStorageManager().DataDir(), "app", "ledger.ibd")
 	backupPath := filepath.Join(t.TempDir(), "ledger.ibd")
 	backup, err := os.ReadFile(dataPath)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(backupPath, backup, 0644))
+	mustExecSessionSQL(t, executor, owner, "app", "unlock tables")
 	mustExecSQL(t, executor, "app", "alter table ledger discard tablespace")
 	require.NoFileExists(t, dataPath)
 	discardedQuery := <-executor.ExecuteQuery(nil, "select id from ledger", "app")
@@ -185,6 +189,8 @@ func TestPartitionedFilePerTableTablespaceDiscardAndImportRoundTrip(t *testing.T
 	mustExecSQL(t, executor, "app", "insert into events values (3), (17)")
 
 	dataDir := executor.GetStorageManager().DataDir()
+	owner := newTestMySQLSession()
+	mustExecSessionSQL(t, executor, owner, "app", "flush tables events with read lock")
 	backupDir := t.TempDir()
 	for _, partition := range []string{"p0", "p1"} {
 		path := filepath.Join(dataDir, "app", "events#"+partition+".ibd")
@@ -192,6 +198,7 @@ func TestPartitionedFilePerTableTablespaceDiscardAndImportRoundTrip(t *testing.T
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(backupDir, partition+".ibd"), backup, 0644))
 	}
+	mustExecSessionSQL(t, executor, owner, "app", "unlock tables")
 	mustExecSQL(t, executor, "app", "alter table events discard tablespace")
 	for _, partition := range []string{"p0", "p1"} {
 		require.NoFileExists(t, filepath.Join(dataDir, "app", "events#"+partition+".ibd"))

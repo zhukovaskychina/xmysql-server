@@ -4,6 +4,7 @@ import "time"
 
 // UndoLogEntry Undo日志条目
 type UndoLogEntry struct {
+	slot      undoSlot
 	LSN       uint64    // 日志序列号
 	TrxID     int64     // 事务ID
 	TableID   uint64    // 表ID
@@ -54,6 +55,9 @@ const (
 	LOG_TYPE_FILE_DELETE // 文件删除
 	LOG_TYPE_FILE_EXTEND // 文件扩展
 )
+
+// Internal clustered before-image, never emitted in the logical redo stream.
+const LOG_TYPE_CLUSTERED uint8 = 0x80
 
 // LogStats 日志统计信息
 type LogStats struct {

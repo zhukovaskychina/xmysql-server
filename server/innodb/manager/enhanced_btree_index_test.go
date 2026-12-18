@@ -135,67 +135,37 @@ func TestEnhancedBTreeAdapterDeletesEmptyLeafAndReusesPage(t *testing.T) {
 		t.Fatalf("test needs split leaf chain, got pages=%v", leafPages)
 	}
 
-	victimPage := uint32(0)
-	keysOnVictim := make([]string, 0)
-	for i := 0; i < 25; i++ {
-		key := fmt.Sprintf("key_%03d", i)
-		pageNo, _, err := adapter.Search(ctx, key)
-		if err != nil {
-			t.Fatalf("Search(%s) error = %v", key, err)
-		}
-		if pageNo == adapter.rootPageNo {
-			continue
-		}
-		if victimPage == 0 {
-			victimPage = pageNo
-		}
-		if pageNo == victimPage {
-			keysOnVictim = append(keysOnVictim, key)
-		}
+	// Unlike a linked heap, underflow may borrow records or merge either
+	// sibling. Force root contraction, then force the next split after reopen.
+	before := make(map[uint32]bool)
+	for _, no := range leafPages {
+		before[no] = true
 	}
-	if victimPage == 0 || len(keysOnVictim) == 0 {
-		t.Fatalf("failed to find non-root leaf page, pages=%v", leafPages)
+	for i := 0; i < 24; i++ {
+		require.NoError(t, adapter.Delete(ctx, fmt.Sprintf("key_%03d", i)))
 	}
-
-	for _, key := range keysOnVictim {
-		if err := adapter.Delete(ctx, key); err != nil {
-			t.Fatalf("Delete(%s) error = %v", key, err)
-		}
-	}
-
-	leafPagesAfterDelete, err := adapter.GetAllLeafPages(ctx)
-	if err != nil {
-		t.Fatalf("GetAllLeafPages() after delete error = %v", err)
-	}
-	for _, pageNo := range leafPagesAfterDelete {
-		if pageNo == victimPage {
-			t.Fatalf("empty leaf page %d still linked after deleting all records, pages=%v", victimPage, leafPagesAfterDelete)
-		}
-	}
-
+	leaves, err := adapter.GetAllLeafPages(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []uint32{adapter.rootPageNo}, leaves)
 	reloaded := NewEnhancedBTreeAdapter(storage, DefaultBTreeConfig)
-	if err := reloaded.Init(ctx, handle.SpaceID, adapter.rootPageNo); err != nil {
-		t.Fatalf("reload Init() error = %v", err)
-	}
+	defer reloaded.Close()
+	require.NoError(t, reloaded.Init(ctx, handle.SpaceID, adapter.rootPageNo))
 	rootBufferPage, err := storage.GetBufferPoolManager().GetPage(handle.SpaceID, adapter.rootPageNo)
-	if err != nil {
-		t.Fatalf("GetPage(root) error = %v", err)
+	require.NoError(t, err)
+	free := parsePersistentFreePageList(rootBufferPage.GetContent())
+	require.NotEmpty(t, free)
+	require.True(t, before[free[0]])
+	for i := 25; i < 40; i++ {
+		require.NoError(t, reloaded.Insert(ctx, fmt.Sprintf("key_%03d", i), bytes.Repeat([]byte("v"), 1080)))
 	}
-	if !uint32SliceContains(parsePersistentFreePageList(rootBufferPage.GetContent()), victimPage) {
-		t.Fatalf("persisted free list does not contain page %d: %v", victimPage, parsePersistentFreePageList(rootBufferPage.GetContent()))
+	reused, err := reloaded.GetAllLeafPages(ctx)
+	require.NoError(t, err)
+	require.Len(t, reused, 2)
+	require.Contains(t, reused, free[0])
+	for _, no := range reused {
+		require.True(t, before[no], "split allocated a fresh leaf instead of reusing %v", before)
 	}
-
-	reuseKey := "key_reuse"
-	if err := reloaded.Insert(ctx, reuseKey, []byte(strings.Repeat("reuse_value", 120))); err != nil {
-		t.Fatalf("Insert(%s) error = %v", reuseKey, err)
-	}
-	reusedPage, _, err := reloaded.Search(ctx, reuseKey)
-	if err != nil {
-		t.Fatalf("Search(%s) error = %v", reuseKey, err)
-	}
-	if reusedPage != victimPage {
-		t.Fatalf("new insert page = %d, want reused page %d", reusedPage, victimPage)
-	}
+	require.NoError(t, reloaded.CheckConsistency(ctx))
 }
 
 func TestEnhancedBTreeRejectsOversizedRecord(t *testing.T) {

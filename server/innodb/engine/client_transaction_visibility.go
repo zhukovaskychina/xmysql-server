@@ -41,6 +41,9 @@ func registerPendingClientTransactionChanges(txn *StorageTransactionContext, cha
 	pendingClientTransactionChanges.Lock()
 	defer pendingClientTransactionChanges.Unlock()
 	for _, change := range changes {
+		if change.physical {
+			continue
+		}
 		change.before = cloneTransactionRow(change.before)
 		change.after = cloneTransactionRow(change.after)
 		pendingClientTransactionChanges.items[txn] = append(pendingClientTransactionChanges.items[txn], change)
@@ -175,7 +178,7 @@ func ensureTransactionSnapshot(session server.MySQLServerSession) {
 	if session == nil || !sessionTransactionActive(session) || transactionSnapshotCaptured(session) {
 		return
 	}
-	isolation := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(transactionIsolation(session)), "_", "-"))
+	isolation := strings.NewReplacer("_", "-", " ", "-").Replace(strings.TrimSpace(transactionIsolationForMetadata(session)))
 	if isolation != "REPEATABLE-READ" && isolation != "SERIALIZABLE" {
 		return
 	}
@@ -194,6 +197,7 @@ func clearTransactionSnapshot(session server.MySQLServerSession) {
 	if session == nil {
 		return
 	}
+	releaseSQLReadView(session)
 	key := transactionSnapshotSessionKey(session)
 	committedClientTransactionHistory.Lock()
 	if key != "" {
@@ -232,6 +236,9 @@ func pendingClientTransactionChangesForTable(ctx context.Context, schema, table 
 			continue
 		}
 		for _, change := range txnChanges {
+			if change.physical {
+				continue
+			}
 			if strings.EqualFold(strings.TrimSpace(change.tableName), tableName) {
 				changes = append(changes, change)
 			}

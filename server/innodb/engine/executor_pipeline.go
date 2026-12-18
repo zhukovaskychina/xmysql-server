@@ -37,6 +37,10 @@ func (p *ExecutionPipeline) Run(ctx *ExecutionContext, mysqlSession server.MySQL
 	// completed. Callers that range until channel close must be able to observe
 	// the matching metrics and statement-history records immediately afterward.
 	defer close(results)
+	if err := p.executor.pointStatementFence(mysqlSession, query); err != nil {
+		results <- &Result{Err: err}
+		return
+	}
 	defer p.executor.observabilityService().beginActiveStatement(mysqlSession, query, databaseName)()
 	if ctx != nil && ctx.Session == nil {
 		ctx.Session = mysqlSession

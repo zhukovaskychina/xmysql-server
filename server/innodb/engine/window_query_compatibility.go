@@ -331,6 +331,33 @@ func (e *XMySQLExecutor) executeGeneralWindowQuery(ctx *ExecutionContext, query,
 		}
 	}
 	windowResult.ColumnTypes = append(windowResult.ColumnTypes, windowResultType(functionName))
+	// Rank in window order first, then apply the requested output order.
+	// Window-only projections still have their source column at this point.
+	if len(windowSelect.OrderBy) > 0 {
+		positions := make([]int, 0, len(windowSelect.OrderBy))
+		for _, term := range windowSelect.OrderBy {
+			name, ok := windowColumnExpressionName(term.Expr)
+			pos := findResultColumn(columns, name)
+			if !ok || pos < 0 {
+				break
+			}
+			positions = append(positions, pos)
+		}
+		if len(positions) == len(windowSelect.OrderBy) {
+			sort.SliceStable(windowResult.Records, func(i, j int) bool {
+				left, right := windowResult.Records[i].GetValues(), windowResult.Records[j].GetValues()
+				for k, pos := range positions {
+					if cmp := compareWindowValues(left[pos], right[pos]); cmp != 0 {
+						if windowSelect.OrderBy[k].Direction == sqlparser.DescScr {
+							return cmp > 0
+						}
+						return cmp < 0
+					}
+				}
+				return false
+			})
+		}
+	}
 	ctx.Results <- &Result{ResultType: common.RESULT_TYPE_QUERY, Data: windowResult, Message: fmt.Sprintf("window query returned %d rows", len(output))}
 	return true, nil
 }

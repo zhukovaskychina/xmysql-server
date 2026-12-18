@@ -30,6 +30,7 @@ import (
 // 注意：此执行器是查询协调器，不是火山模型的Operator
 // 实际的算子执行使用volcano_executor.go中的Operator接口
 type SelectExecutor struct {
+	lockRow func(any) error
 	// 管理器组件
 	optimizerManager  *manager.OptimizerManager
 	bufferPoolManager *manager.OptimizedBufferPoolManager
@@ -41,6 +42,8 @@ type SelectExecutor struct {
 	dataDir string
 
 	// 查询相关
+	pointPlans              *pointPlanCache
+	pointPlanHit            bool
 	logicalPlan             plan.LogicalPlan
 	physicalPlan            *manager.PlanNode
 	selectStmt              *sqlparser.Select
@@ -140,19 +143,18 @@ func (se *SelectExecutor) ExecuteSelect(ctx context.Context, stmt *sqlparser.Sel
 		return nil, fmt.Errorf("parse SELECT statement failed: %v", err)
 	}
 
-	// 2. 构建逻辑计划
-	if err := se.buildLogicalPlan(ctx, stmt); err != nil {
-		return nil, fmt.Errorf("build logical plan failed: %v", err)
+	shape, cacheable := se.pointShape(stmt)
+	if cacheable {
+		if plan, ok := se.pointPlans.get(shape); ok {
+			plan.Conditions = append([]string(nil), se.whereConditions...)
+			se.physicalPlan = &plan
+			se.pointPlanHit = true
+		}
 	}
-
-	// 3. 优化查询计划
-	if err := se.optimizeQuery(ctx); err != nil {
-		return nil, fmt.Errorf("optimize query failed: %v", err)
-	}
-
-	// 4. 生成物理执行计划
-	if err := se.generatePhysicalPlan(ctx); err != nil {
-		return nil, fmt.Errorf("generate physical plan failed: %v", err)
+	if !se.pointPlanHit {
+		if err := se.planSelect(ctx, stmt); err != nil {
+			return nil, fmt.Errorf("plan SELECT: %w", err)
+		}
 	}
 
 	// 5. 执行查询
@@ -165,10 +167,16 @@ func (se *SelectExecutor) ExecuteSelect(ctx context.Context, stmt *sqlparser.Sel
 	if se.expressionError != nil {
 		return nil, se.expressionError
 	}
+	if cacheable && !se.pointPlanHit && se.lastAccessPath == "primary_point" {
+		se.pointPlans.put(shape)
+	}
 	return result, nil
 }
 
 func (se *SelectExecutor) resetExecutionState() {
+	se.pointPlanHit = false
+	se.logicalPlan = nil
+	se.physicalPlan = nil
 	se.schemaName = ""
 	se.tableName = ""
 	se.selectStmt = nil
@@ -512,15 +520,53 @@ func (se *SelectExecutor) scanStorageRows(ctx context.Context, tableMeta *metada
 		se.resultSet = []Record{}
 		return nil
 	}
+	// PREPARE probes column metadata with NULL placeholders. Equality
+	// with SQL NULL cannot be true, including for a nullable operand.
+	if cmp, ok := se.whereExpression.(*sqlparser.ComparisonExpr); ok && cmp.Operator == "=" {
+		if c, ok := cmp.Left.(*sqlparser.ColName); ok && findColumnMeta(tableMeta, c.Name.String()) != nil {
+			if _, null := cmp.Right.(*sqlparser.NullVal); null {
+				se.resultSet = []Record{}
+				se.rowsExamined = 0
+				return nil
+			}
+		}
+	}
 	if err := se.ensureTableStorageMapping(ctx); err != nil {
 		return err
 	}
+	return scanWithUndoCheck(ctx, se.schemaName, se.tableName, func(full bool) error {
+		return se.scanStorageRowsOnce(ctx, tableMeta, full)
+	})
+}
+
+func (se *SelectExecutor) scanStorageRowsOnce(ctx context.Context, tableMeta *metadata.TableMeta, full bool) error {
 	pendingChanges := pendingClientTransactionChangesForTable(ctx, se.schemaName, se.tableName)
-	hasPendingClientChanges := len(pendingChanges) > 0
-	if se.candidateStorageKeys == nil && !hasPendingClientChanges {
+	var point map[string]struct{}
+	if se.selectStmt != nil && se.candidateStorageKeys == nil {
+		point = primaryProbe(tableMeta, se.selectStmt.Where)
+	}
+	hasPendingClientChanges := full || len(pendingChanges) > 0
+	if len(point) == 1 {
+		// Defer the full predicate until after reconstructing this key.
+		view, _ := sqlRowView(ctx)
+		hasPendingClientChanges = hasPendingClientChanges || view != nil
+	} else {
+		hasPendingClientChanges = hasPendingClientChanges || hasInvisibleRows(ctx, se.schemaName, se.tableName)
+	}
+	if point == nil && se.pointPlanHit {
+		se.pointPlanHit = false
+		if err := se.planSelect(ctx, se.selectStmt); err != nil {
+			return err
+		}
+	}
+	if point != nil {
+		se.lastAccessPath = "primary_point"
+	} else if se.candidateStorageKeys == nil && !hasPendingClientChanges {
 		if used, err := se.scanSecondaryIndexRows(ctx, tableMeta); err != nil || used {
 			return err
 		}
+	} else if hasPendingClientChanges {
+		se.lastAccessPath = "table_scan"
 	} else if se.lastAccessPath != "vector_index_scan" {
 		se.lastAccessPath = "spatial_mbr_candidate_scan"
 	}
@@ -561,6 +607,10 @@ func (se *SelectExecutor) scanStorageRows(ctx context.Context, tableMeta *metada
 	}
 
 	scanner := NewClusteredIndexScanner(btreeManager, tableMeta)
+	scanner.candidateKeys = point
+	if _, ok := btreeManager.(*manager.EnhancedBTreeAdapter); ok && se.selectStmt != nil && point == nil && se.candidateStorageKeys == nil && se.lockRow == nil && !hasPendingClientChanges {
+		scanner.rangeLo, scanner.rangeHi = primaryWindow(tableMeta, se.selectStmt.Where)
+	}
 	scanner.SetVectorLoader(newOffPageVectorLoader(se.storageManager))
 	scanConditions := se.whereConditions
 	deferApplyWhere := se.whereRequiresRowExpressionEvaluation() || hasPendingClientChanges
@@ -587,8 +637,17 @@ func (se *SelectExecutor) scanStorageRows(ctx context.Context, tableMeta *metada
 		scanConditions = nil
 		deferApplyWhere = true
 	}
+	if se.lockRow != nil {
+		if !useProjection {
+			projectionColumns = nil
+		}
+		return se.scanLockingRows(ctx, scanner, tableMeta, projectionColumns)
+	}
 	var rows []*InsertRowData
 	if len(se.candidateStorageKeys) > 0 {
+		// Pending transaction overlays above require the full committed view.
+		// Managers without batch lookup (e.g. partitions) retain scan + filter.
+		scanner.candidateKeys = se.candidateStorageKeys
 		var scannedRows []clusteredScannedRow
 		if useProjection {
 			scannedRows, err = scanner.scanWithProjection(ctx, scanConditions, projectionColumns)
@@ -608,7 +667,16 @@ func (se *SelectExecutor) scanStorageRows(ctx context.Context, tableMeta *metada
 	}
 	se.rowsExamined = scanner.RowsExamined()
 	rows = se.applyPartitionPruning(rows)
-	rows = applyPendingClientTransactionVisibility(ctx, se.schemaName, se.tableName, rows, tableMeta)
+	if a, ok := btreeManager.(*manager.EnhancedBTreeAdapter); ok && len(point) == 1 {
+		for key := range point {
+			rows, err = se.visibleRowsAtKey(ctx, se.schemaName, se.tableName, rows, tableMeta, a, key)
+		}
+	} else {
+		rows, err = se.visibleRows(ctx, se.schemaName, se.tableName, rows, tableMeta)
+	}
+	if err != nil {
+		return err
+	}
 
 	records := make([]Record, 0, len(rows))
 	for _, row := range rows {
@@ -1043,13 +1111,15 @@ func (se *SelectExecutor) scanSecondaryIndexRows(ctx context.Context, tableMeta 
 	}
 	records := make([]Record, 0, len(primaryKeys))
 	for _, primaryKey := range primaryKeys {
-		record, err := storageAdapter.GetRecordByPrimaryKey(ctx, tableInfo.SpaceID, primaryKey, tableSchema)
+		record, err := se.fetchIndexedRow(ctx, storageAdapter, tableInfo.SpaceID, primaryKey, tableSchema)
 		if err != nil {
 			return false, err
 		}
 		records = append(records, record)
 	}
-	se.resultSet = se.applyWhereFilter(records)
+	if err := se.finishKeyedScan(records); err != nil {
+		return false, err
+	}
 	se.rowsExamined = int64(len(primaryKeys))
 	se.lastAccessPath = "secondary_index:" + selected.Name
 	return true, nil
@@ -1169,13 +1239,15 @@ func (se *SelectExecutor) scanSecondaryIndexSkipScan(ctx context.Context, tableM
 		tableSchema := tableFromMetadata(tableMeta)
 		records := make([]Record, 0, len(primaryKeys))
 		for _, primaryKey := range primaryKeys {
-			record, lookupErr := storageAdapter.GetRecordByPrimaryKey(ctx, tableInfo.SpaceID, primaryKey, tableSchema)
+			record, lookupErr := se.fetchIndexedRow(ctx, storageAdapter, tableInfo.SpaceID, primaryKey, tableSchema)
 			if lookupErr != nil {
 				return false, lookupErr
 			}
 			records = append(records, record)
 		}
-		se.resultSet = se.applyWhereFilter(records)
+		if err := se.finishKeyedScan(records); err != nil {
+			return false, err
+		}
 		se.rowsExamined = int64(len(records))
 		se.lastAccessPath = "secondary_index:" + index.Name + "_skip_scan"
 		return true, nil
@@ -1379,13 +1451,15 @@ func (se *SelectExecutor) scanSecondaryIndexCompositeOrRows(ctx context.Context,
 	tableSchema := tableFromMetadata(tableMeta)
 	records := make([]Record, 0, len(primaryKeys))
 	for _, primaryKey := range primaryKeys {
-		record, lookupErr := storageAdapter.GetRecordByPrimaryKey(ctx, tableInfo.SpaceID, primaryKey, tableSchema)
+		record, lookupErr := se.fetchIndexedRow(ctx, storageAdapter, tableInfo.SpaceID, primaryKey, tableSchema)
 		if lookupErr != nil {
 			return false, lookupErr
 		}
 		records = append(records, record)
 	}
-	se.resultSet = se.applyWhereFilter(records)
+	if err := se.finishKeyedScan(records); err != nil {
+		return false, err
+	}
 	se.rowsExamined = int64(len(records))
 	se.lastAccessPath = "secondary_index:" + selected.Name
 	return true, nil
@@ -1464,13 +1538,15 @@ func (se *SelectExecutor) scanSecondaryIndexPrefixInRows(ctx context.Context, ta
 	}
 	records := make([]Record, 0, len(primaryKeys))
 	for _, primaryKey := range primaryKeys {
-		record, err := storageAdapter.GetRecordByPrimaryKey(ctx, tableInfo.SpaceID, primaryKey, tableSchema)
+		record, err := se.fetchIndexedRow(ctx, storageAdapter, tableInfo.SpaceID, primaryKey, tableSchema)
 		if err != nil {
 			return false, err
 		}
 		records = append(records, record)
 	}
-	se.resultSet = se.applyWhereFilter(records)
+	if err := se.finishKeyedScan(records); err != nil {
+		return false, err
+	}
 	se.lastAccessPath = "secondary_index:" + selected.Name
 	return true, nil
 }
@@ -1564,13 +1640,15 @@ func (se *SelectExecutor) scanSecondaryIndexAndRows(ctx context.Context, tableMe
 	tableSchema := tableFromMetadata(tableMeta)
 	records := make([]Record, 0, len(intersected))
 	for _, key := range intersected {
-		record, err := storageAdapter.GetRecordByPrimaryKey(ctx, tableInfo.SpaceID, primaryKeys[key], tableSchema)
+		record, err := se.fetchIndexedRow(ctx, storageAdapter, tableInfo.SpaceID, primaryKeys[key], tableSchema)
 		if err != nil {
 			return false, err
 		}
 		records = append(records, record)
 	}
-	se.resultSet = se.applyWhereFilter(records)
+	if err := se.finishKeyedScan(records); err != nil {
+		return false, err
+	}
 	se.rowsExamined = int64(len(records))
 	paths := make([]string, 0, len(selected))
 	for _, index := range selected {
@@ -1694,13 +1772,15 @@ func (se *SelectExecutor) scanSecondaryIndexRangeAndRows(ctx context.Context, ta
 	tableSchema := tableFromMetadata(tableMeta)
 	records := make([]Record, 0, len(intersected))
 	for _, key := range intersected {
-		record, err := storageAdapter.GetRecordByPrimaryKey(ctx, tableInfo.SpaceID, primaryKeys[key], tableSchema)
+		record, err := se.fetchIndexedRow(ctx, storageAdapter, tableInfo.SpaceID, primaryKeys[key], tableSchema)
 		if err != nil {
 			return false, err
 		}
 		records = append(records, record)
 	}
-	se.resultSet = se.applyWhereFilter(records)
+	if err := se.finishKeyedScan(records); err != nil {
+		return false, err
+	}
 	se.rowsExamined = int64(len(records))
 	paths := make([]string, 0, len(selected))
 	for _, index := range selected {
@@ -1813,7 +1893,7 @@ func (se *SelectExecutor) scanSecondaryIndexOrRows(ctx context.Context, tableMet
 					continue
 				}
 				seenPrimaryKeys[primaryKeyKey] = struct{}{}
-				record, recordErr := storageAdapter.GetRecordByPrimaryKey(ctx, tableInfo.SpaceID, primaryKey, tableSchema)
+				record, recordErr := se.fetchIndexedRow(ctx, storageAdapter, tableInfo.SpaceID, primaryKey, tableSchema)
 				if recordErr != nil {
 					return false, recordErr
 				}
@@ -1835,14 +1915,16 @@ func (se *SelectExecutor) scanSecondaryIndexOrRows(ctx context.Context, tableMet
 				continue
 			}
 			seenPrimaryKeys[primaryKeyKey] = struct{}{}
-			record, err := storageAdapter.GetRecordByPrimaryKey(ctx, tableInfo.SpaceID, primaryKey, tableSchema)
+			record, err := se.fetchIndexedRow(ctx, storageAdapter, tableInfo.SpaceID, primaryKey, tableSchema)
 			if err != nil {
 				return false, err
 			}
 			records = append(records, record)
 		}
 	}
-	se.resultSet = se.applyWhereFilter(records)
+	if err := se.finishKeyedScan(records); err != nil {
+		return false, err
+	}
 	se.rowsExamined = int64(len(records))
 	se.lastAccessPath = "index_merge_or:" + strings.Join(accessPaths, ",")
 	return true, nil
@@ -3173,6 +3255,12 @@ func (se *SelectExecutor) loadTableMetaFromFrm(dataDir, schemaName, tableName st
 	if err != nil {
 		return nil, err
 	}
+	cacheFrame := se.pointPlans != nil && len(data) <= 64<<10
+	if cacheFrame {
+		if meta := se.pointPlans.lookupFrame(frmPath, data); meta != nil {
+			return meta, nil
+		}
+	}
 	var info frmTableInfo
 	if err := json.Unmarshal(data, &info); err != nil {
 		return nil, err
@@ -3276,6 +3364,11 @@ func (se *SelectExecutor) loadTableMetaFromFrm(dataDir, schemaName, tableName st
 			IsVisible:     visible,
 			VisibilitySet: visibilitySet,
 		})
+	}
+	if cacheFrame {
+		if snapshot := copyFrameMeta(meta); snapshot != nil {
+			se.pointPlans.frames[se.pointPlans.frameIndex(frmPath)].Store(&pointFrame{frmPath, data, snapshot})
+		}
 	}
 	logger.Debugf(" [SelectExecutor] 从 .frm 加载表定义: %s.%s, 列数=%d", schemaName, tableName, len(meta.Columns))
 	return meta, nil

@@ -23,6 +23,9 @@ type LockMode int
 const (
 	LOCK_MODE_RECORD LockMode = iota // 行锁
 	LOCK_MODE_TABLE                  // 表锁
+	LOCK_MODE_GAP
+	LOCK_MODE_INSERT_INTENTION
+	LOCK_MODE_NEXT_KEY
 )
 
 // LockRequest 锁请求
@@ -49,6 +52,10 @@ type WaitEdge struct {
 	LockType     LockType
 	Mode         LockMode
 	WaitDuration time.Duration
+	// Range waits carry the granting and requesting modes separately.
+	IndexName    string
+	BlockingType LockType
+	BlockingMode LockMode
 	// Performance Schema captures instrumentation state when a wait event is
 	// completed; later setup_instruments changes must not rewrite its history.
 	Instrumented bool

@@ -66,6 +66,7 @@ type XMySQLEngine struct {
 	replicaRegistry    *replication.ReplicaRegistry
 	ready              atomic.Bool
 	startupErr         error
+	recoveryErr        error
 	doublewrite        *ibd.Doublewrite
 	doublewriteDir     string
 }
@@ -99,12 +100,6 @@ func (e *XMySQLEngine) Start(ctx context.Context) error {
 		return e.startupErr
 	}
 	logger.Info(" Starting XMySQL Engine...")
-	if e.doublewrite != nil && e.doublewriteDir != "" {
-		if err := ibd.Restore(e.doublewriteDir); err != nil {
-			return fmt.Errorf("doublewrite restore failed: %w", err)
-		}
-	}
-
 	// 1. 执行崩溃恢复
 	if e.crashRecovery != nil {
 		logger.Info("🏥 Performing crash recovery...")
@@ -122,8 +117,16 @@ func (e *XMySQLEngine) Start(ctx context.Context) error {
 		if err := e.QueryExecutor.loadSuspendedXATransactions(); err != nil {
 			return fmt.Errorf("suspended XA recovery metadata load failed: %v", err)
 		}
+		if err := e.QueryExecutor.finishRecoveredXA(); err != nil {
+			return fmt.Errorf("resolve XA recovery decisions: %w", err)
+		}
 		if err := e.QueryExecutor.RecoverOrphanedTransactions(); err != nil {
 			return fmt.Errorf("orphan transaction recovery failed: %v", err)
+		}
+		if e.txManager != nil {
+			if err := e.txManager.GetUndoLogManager().RetryBlobReclaims(); err != nil {
+				logger.Warnf("BLOB reclaim will retry in background: %v", err)
+			}
 		}
 		if err := e.QueryExecutor.CleanupOrphanedTemporaryTables(); err != nil {
 			return fmt.Errorf("orphan temporary table cleanup failed: %v", err)
@@ -190,6 +193,10 @@ func (e *XMySQLEngine) Close() error {
 			closeErr = errors.Join(closeErr, fmt.Errorf("failed to close %s: %w", resource, err))
 		}
 	}
+	if e.txManager != nil {
+		e.txManager.GetUndoLogManager().StopPurge()
+		e.txManager.DrainTransactions()
+	}
 	if e.QueryExecutor != nil {
 		e.QueryExecutor.StopEventScheduler()
 		if e.QueryExecutor.vectorIndexManager != nil {
@@ -204,9 +211,6 @@ func (e *XMySQLEngine) Close() error {
 		joinCloseErr("replication runtime", e.replicationRuntime.Close())
 	}
 
-	if e.txManager != nil {
-		joinCloseErr("transaction manager", e.txManager.Close())
-	}
 	if e.QueryExecutor != nil {
 		e.QueryExecutor.closeTransactionJournals()
 	}
@@ -239,6 +243,9 @@ func (e *XMySQLEngine) Close() error {
 
 	if e.storageMgr != nil {
 		joinCloseErr("storage manager", e.storageMgr.Close())
+	}
+	if e.txManager != nil {
+		joinCloseErr("transaction manager", e.txManager.Close())
 	}
 	if e.doublewrite != nil {
 		ibd.ReleaseDoublewrite(e.doublewriteDir, e.doublewrite)
@@ -367,18 +374,38 @@ func (e *XMySQLEngine) initTxnLayer() {
 	if undoDir == "" {
 		undoDir = e.conf.InnodbUndoLogDir
 	}
+	base := e.conf.DataDir
+	if base == "" {
+		base = e.conf.InnodbDataDir
+	}
 	if redoDir == "" {
-		redoDir = filepath.Join(e.conf.DataDir, "redo")
+		redoDir = filepath.Join(base, "redo")
 	}
 	if undoDir == "" {
-		undoDir = filepath.Join(e.conf.DataDir, "undo")
+		undoDir = filepath.Join(base, "undo")
 	}
 	txManager, err := manager.NewTransactionManager(redoDir, undoDir)
 	if err != nil {
-		e.startupErr = errors.Join(e.startupErr, fmt.Errorf("initialize transaction manager: %w", err))
+		e.recoveryErr = fmt.Errorf("initialize transaction manager: %w", err)
+		e.startupErr = errors.Join(e.startupErr, e.recoveryErr)
 		return
 	}
 	e.txManager = txManager
+	if e.startupErr != nil {
+		return
+	}
+	// Embedded users can execute before Start. Repair before any index opens.
+	if e.doublewrite != nil {
+		if err := ibd.Restore(e.doublewriteDir); err != nil {
+			e.recoveryErr = fmt.Errorf("doublewrite restore failed: %w", err)
+			e.startupErr = e.recoveryErr
+			return
+		}
+	}
+	if err := e.storageMgr.BindPageRedo(txManager.GetRedoLogManager()); err != nil {
+		e.recoveryErr = fmt.Errorf("physical redo recovery failed: %w", err)
+		e.startupErr = e.recoveryErr
+	}
 }
 
 func (e *XMySQLEngine) initMetaLayer() {
@@ -438,6 +465,7 @@ func (e *XMySQLEngine) initRecoveryLayer() {
 		return
 	}
 
+	e.checkpointManager.pageRedo = redoLogManager
 	// 2. 初始化 CrashRecovery
 	// 需要从 CheckpointManager 获取最新的 Checkpoint LSN
 	var checkpointLSN uint64 = 0
@@ -530,6 +558,16 @@ func (e *XMySQLEngine) initQueryExecutor() {
 		e.storageMgr.SetTableStorageManager(tableStorageManager)
 		e.storageMgr.SetIndexManager(e.indexManager)
 		e.storageMgr.SetTransactionManager(e.txManager)
+		if e.txManager != nil {
+			e.txManager.GetUndoLogManager().SetClusteredRollback(e.QueryExecutor.restoreClustered)
+			e.txManager.GetUndoLogManager().SetReclaimer(e.QueryExecutor.purgeClustered, e.QueryExecutor.freeUndoBlob)
+			if e.startupErr == nil {
+				if err := e.QueryExecutor.recoverClusteredUndo(); err != nil {
+					e.recoveryErr = err
+					e.startupErr = err
+				}
+			}
+		}
 		e.storageMgr.SetBTreeManager(e.btreeMgr)
 
 		logger.Debugf(" QueryExecutor initialized with all managers")
@@ -744,6 +782,22 @@ func (e *XMySQLEngine) ActivateAllRolesOnLogin() bool {
 }
 
 func (e *XMySQLEngine) ExecuteQuery(session server.MySQLServerSession, query string, databaseName string) <-chan *Result {
+	var recoveryErr error
+	if e != nil {
+		recoveryErr = e.recoveryErr
+		if recoveryErr == nil && e.txManager != nil {
+			recoveryErr = e.txManager.GetRedoLogManager().PageRedoError()
+			if recoveryErr == nil {
+				recoveryErr = e.QueryExecutor.pointStatementFence(session, query)
+			}
+		}
+	}
+	if recoveryErr != nil {
+		result := make(chan *Result, 1)
+		result <- &Result{Err: recoveryErr}
+		close(result)
+		return result
+	}
 	query = rewriteCharsetIntroducers(query)
 	metricsEnabled := e != nil && e.QueryExecutor != nil && e.QueryExecutor.metricsRecorder != nil && runtimeMetricsEnabled(session)
 	// ExecuteQuery normally produces one terminal result, but a few legacy
@@ -927,6 +981,13 @@ func (e *XMySQLEngine) ExecuteQuery(session server.MySQLServerSession, query str
 			Session:      session,
 		}
 		statementContext = ctx
+		var boundPoint *sqlparser.BoundPoint
+		if session != nil {
+			boundPoint, _ = session.GetParamByName(sqlparser.BoundPointSessionKey).(*sqlparser.BoundPoint)
+			if boundPoint != nil && boundPoint.SQL == query {
+				ctx.Parsed = &sqlparser.ParsedStatement{AST: boundPoint.Select, RawSQL: query, Family: sqlparser.StatementFamilySelect, Complete: true}
+			}
+		}
 		if family, classifyErr := sqlparser.ClassifyStatement(query); classifyErr == nil && (family == sqlparser.StatementFamilyPrepared || family == sqlparser.StatementFamilyComponent || family == sqlparser.StatementFamilyShow || family == sqlparser.StatementFamilyExplain || family == sqlparser.StatementFamilyAdmin) {
 			if parsed, parseErr := e.QueryExecutor.ensureParsedStatement(ctx, query); parseErr == nil {
 				ctx.Parsed = parsed
@@ -1663,7 +1724,9 @@ func (e *XMySQLEngine) ExecuteQuery(session server.MySQLServerSession, query str
 			stmt sqlparser.Statement
 			err  error
 		)
-		if ctx.Parsed != nil && (ctx.Parsed.Family == sqlparser.StatementFamilyShow || ctx.Parsed.Family == sqlparser.StatementFamilyExplain) {
+		if boundPoint != nil && boundPoint.SQL == query && ctx.Parsed != nil && ctx.Parsed.AST == boundPoint.Select {
+			stmt = boundPoint.Select
+		} else if ctx.Parsed != nil && (ctx.Parsed.Family == sqlparser.StatementFamilyShow || ctx.Parsed.Family == sqlparser.StatementFamilyExplain) {
 			stmt = ctx.Parsed.AST
 		} else {
 			stmt, err = sqlparser.Parse(query)

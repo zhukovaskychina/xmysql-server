@@ -92,6 +92,7 @@ func (e *XMySQLExecutor) executeSelectStatement(ctx *ExecutionContext, stmt *sql
 		tableManager,
 		dataDir,
 	)
+	selectExecutor.pointPlans = &e.pointPlans
 	selectExecutor.sessionValues = sessionValues
 	selectExecutor.vectorIndexes = e.vectorIndexManager
 	if ctx != nil && ctx.Session != nil {
@@ -125,6 +126,15 @@ func (e *XMySQLExecutor) executeSelectStatement(ctx *ExecutionContext, stmt *sql
 		selectContext = context.WithValue(selectContext, storageTransactionSessionContextKey, ctx.Session)
 	}
 	selectContext = context.WithValue(selectContext, storageTransactionDataDirContextKey, e.getDataDir())
+	var lease scanLease
+	selectContext, guardErr := e.guardSelect(selectContext, ctx.Session, stmt, databaseName, &lease)
+	defer lease.release()
+	selectExecutor.lockRow = lease.lockRow
+	if guardErr != nil {
+		return nil, guardErr
+	}
+	selectContext, releaseView := e.withSQLReadView(selectContext, ctx.Session)
+	defer releaseView()
 	result, err := selectExecutor.ExecuteSelect(selectContext, stmt, databaseName)
 	if ctx != nil {
 		ctx.recordIndexAccessPath(selectExecutor.lastAccessPath)

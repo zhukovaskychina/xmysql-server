@@ -63,6 +63,7 @@ type ActiveTransactionProvider interface {
 
 // CheckpointManager 检查点管理器
 type CheckpointManager struct {
+	pageRedo          *manager.RedoLogManager
 	dataDir           string
 	checkpointDir     string
 	bufferPoolManager *manager.OptimizedBufferPoolManager
@@ -226,6 +227,15 @@ func (cm *CheckpointManager) WriteCheckpoint(checkpoint *CheckpointRecord) error
 
 	logger.Infof("💾 写入检查点: LSN=%d, Type=%s", checkpoint.LSN, checkpoint.CheckpointType)
 
+	if cm.pageRedo != nil {
+		checkpointPages := cm.pageRedo.CheckpointPages
+		if checkpoint.CheckpointType == "Fuzzy" {
+			checkpointPages = cm.pageRedo.AdvancePageCheckpoint
+		}
+		if err := checkpointPages(); err != nil {
+			return fmt.Errorf("checkpoint physical redo: %w", err)
+		}
+	}
 	// 收集表空间信息
 	checkpoint.TableSpaces = cm.collectTableSpaceInfo()
 
@@ -571,16 +581,17 @@ func (cm *CheckpointManager) collectDirtyPages() []DirtyPageInfo {
 	}
 
 	// 从缓冲池管理器获取脏页列表
-	dirtyPages := cm.bufferPoolManager.GetDirtyPages()
+	dirtyPages := cm.bufferPoolManager.CheckpointPagesByAge()
 
 	dirtyPageInfos := make([]DirtyPageInfo, 0, len(dirtyPages))
-	for _, page := range dirtyPages {
+	for _, entry := range dirtyPages {
+		page := entry.Page
 		pageID := (uint64(page.GetSpaceID()) << 32) | uint64(page.GetPageNo())
 		info := DirtyPageInfo{
 			PageID:      pageID,
 			SpaceID:     page.GetSpaceID(),
-			OldestLSN:   page.GetLSN(),
-			LatestLSN:   page.GetLSN(),
+			OldestLSN:   entry.OldestLSN,
+			LatestLSN:   entry.LatestLSN,
 			ModifyCount: page.GetModifyCount(),
 		}
 		if info.ModifyCount == 0 {
@@ -628,7 +639,7 @@ func (cm *CheckpointManager) WriteSharpCheckpoint(lsn uint64) error {
 }
 
 // WriteFuzzyCheckpoint 写入Fuzzy Checkpoint（增量检查点）
-// Fuzzy Checkpoint不阻塞写操作，只记录脏页列表
+// Fuzzy 不排空脏页。物理日志仅在推进安全边界时短暂独占发布屏障。
 func (cm *CheckpointManager) WriteFuzzyCheckpoint(lsn, minLSN, maxLSN uint64) error {
 	checkpoint := &CheckpointRecord{
 		LSN:            lsn,
@@ -653,6 +664,18 @@ func (cm *CheckpointManager) IncrementalFlush(maxPages int) (int, error) {
 
 	if cm.bufferPoolManager == nil {
 		return 0, fmt.Errorf("缓冲池管理器未初始化")
+	}
+
+	if maxPages <= 0 {
+		return 0, nil
+	}
+	if cm.pageRedo != nil {
+		n, err := cm.bufferPoolManager.FlushCheckpointBatch(maxPages)
+		if err != nil {
+			return n, err
+		}
+		// A retry after a failed space sync may have no dirty pages left.
+		return n, cm.pageRedo.AdvancePageCheckpoint()
 	}
 
 	// 1. 从缓冲池管理器获取脏页列表

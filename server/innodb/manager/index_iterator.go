@@ -45,65 +45,73 @@ func (it *IndexIteratorImpl) HasNext() bool {
 
 	// 如果当前位置无效，尝试定位到第一个记录
 	if !it.isValid {
-		return it.trySeekFirst()
+		return it.isAtBegin && it.trySeekFirst()
 	}
 
-	// 检查当前页面是否还有下一个记录
-	if it.currentPage != nil && int(it.currentSlot+1) < len(it.currentPage.Records) {
-		return true
+	if it.isAtBegin {
+		return true // HasNext already prefetched the first slot.
 	}
 
-	// 检查是否有下一个页面
-	if it.currentPage != nil && it.currentPage.NextPage != 0 {
-		return true
-	}
-
-	return false
+	_, _, err := it.adjacent(1)
+	return err == nil
 }
 
-// Next 移动到下一个记录
-func (it *IndexIteratorImpl) Next() (*IndexRecord, error) {
-	if !it.HasNext() {
-		it.isAtEnd = true
-		return nil, fmt.Errorf("no more records")
-	}
+func (it *IndexIteratorImpl) adjacent(step int) (*BTreePage, int, error) {
+	it.index.treeMu.RLock()
+	defer it.index.treeMu.RUnlock()
+	return it.liveSlot(it.currentPage, int(it.currentSlot)+step, step)
+}
 
-	// 如果当前位置无效，先定位到第一个记录
-	if !it.isValid {
+// Skip marked runs, including complete leaves pending purge.
+func (it *IndexIteratorImpl) liveSlot(p *BTreePage, i, step int) (*BTreePage, int, error) {
+	for p != nil {
+		for i >= 0 && i < len(p.Records) {
+			if !p.Records[i].DeleteMark {
+				return p, i, nil
+			}
+			i += step
+		}
+		no := p.NextPage
+		if step < 0 {
+			no = p.PrevPage
+		}
+		if no == 0 {
+			break
+		}
+		var err error
+		p, err = it.index.GetPage(it.ctx, no)
+		if err != nil {
+			return nil, 0, err
+		}
+		i = 0
+		if step < 0 {
+			i = len(p.Records) - 1
+		}
+	}
+	return nil, 0, fmt.Errorf("no more records")
+}
+func (it *IndexIteratorImpl) position(p *BTreePage, i int) *IndexRecord {
+	it.currentPage, it.currentPageNo, it.currentSlot = p, p.PageNo, uint16(i)
+	it.currentRecord = &p.Records[i]
+	it.isValid = true
+	it.isAtBegin = false
+	it.isAtEnd = false
+	return it.currentRecord
+}
+func (it *IndexIteratorImpl) Next() (*IndexRecord, error) {
+	if !it.isValid && it.isAtBegin {
 		return it.seekToFirst()
 	}
-
-	// 移动到下一个槽位
-	it.currentSlot++
-
-	// 检查是否需要移动到下一个页面
-	if it.currentPage != nil && int(it.currentSlot) >= len(it.currentPage.Records) {
-		if it.currentPage.NextPage == 0 {
-			it.isAtEnd = true
-			return nil, fmt.Errorf("reached end of index")
-		}
-
-		// 移动到下一个页面
-		nextPage, err := it.index.GetPage(it.ctx, it.currentPage.NextPage)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get next page: %v", err)
-		}
-
-		it.currentPage = nextPage
-		it.currentPageNo = nextPage.PageNo
-		it.currentSlot = 0
-	}
-
-	// 获取当前记录
-	if it.currentPage != nil && int(it.currentSlot) < len(it.currentPage.Records) {
-		record := &it.currentPage.Records[it.currentSlot]
-		it.currentRecord = record
+	if it.isAtBegin && it.isValid {
 		it.isAtBegin = false
-		return record, nil
+		return it.currentRecord, nil
 	}
-
-	it.isAtEnd = true
-	return nil, fmt.Errorf("no more records")
+	p, i, err := it.adjacent(1)
+	if err != nil {
+		it.isAtEnd = true
+		return nil, err
+	}
+	return it.position(p, i), nil
 }
 
 // SeekFirst 定位到第一个记录
@@ -119,127 +127,63 @@ func (it *IndexIteratorImpl) HasPrev() bool {
 	}
 
 	// 检查当前页面是否还有前一个记录
-	if it.currentSlot > 0 {
-		return true
-	}
-
-	// 检查是否有前一个页面
-	if it.currentPage != nil && it.currentPage.PrevPage != 0 {
-		return true
-	}
-
-	return false
+	_, _, err := it.adjacent(-1)
+	return err == nil
 }
-
-// Prev 移动到前一个记录
 func (it *IndexIteratorImpl) Prev() (*IndexRecord, error) {
-	if !it.HasPrev() {
+	if it.isAtBegin || !it.isValid {
 		return nil, fmt.Errorf("no previous records")
 	}
-
-	// 如果当前槽位大于0，直接向前移动
-	if it.currentSlot > 0 {
-		it.currentSlot--
-	} else {
-		// 移动到前一个页面的最后一个记录
-		if it.currentPage.PrevPage == 0 {
-			it.isAtBegin = true
-			return nil, fmt.Errorf("reached beginning of index")
-		}
-
-		prevPage, err := it.index.GetPage(it.ctx, it.currentPage.PrevPage)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get previous page: %v", err)
-		}
-
-		it.currentPage = prevPage
-		it.currentPageNo = prevPage.PageNo
-		if len(prevPage.Records) > 0 {
-			it.currentSlot = uint16(len(prevPage.Records) - 1)
-		} else {
-			return nil, fmt.Errorf("empty previous page")
-		}
+	p, i, err := it.adjacent(-1)
+	if err != nil {
+		return nil, err
 	}
-
-	// 获取当前记录
-	if it.currentPage != nil && int(it.currentSlot) < len(it.currentPage.Records) {
-		record := &it.currentPage.Records[it.currentSlot]
-		it.currentRecord = record
-		it.isAtEnd = false
-		return record, nil
-	}
-
-	return nil, fmt.Errorf("invalid record position")
+	return it.position(p, i), nil
 }
 
 // SeekLast 定位到最后一个记录
 func (it *IndexIteratorImpl) SeekLast() error {
-	// 获取所有叶子页面
-	leafPages, err := it.index.GetAllLeafPages(it.ctx)
+	it.index.treeMu.RLock()
+	defer it.index.treeMu.RUnlock()
+	lastPage, err := it.index.GetPage(it.ctx, it.index.GetRootPageNo())
 	if err != nil {
-		return fmt.Errorf("failed to get leaf pages: %v", err)
+		return err
 	}
-
-	if len(leafPages) == 0 {
+	for lastPage.Level > 0 {
+		level := lastPage.Level
+		lastPage, err = it.index.GetPage(it.ctx, childPage(lastPage.Records[len(lastPage.Records)-1]))
+		if err != nil {
+			return err
+		}
+		if lastPage.Level != level-1 {
+			return fmt.Errorf("invalid rightmost branch")
+		}
+	}
+	p, i, err := it.liveSlot(lastPage, len(lastPage.Records)-1, -1)
+	if err != nil {
 		it.isValid = false
 		it.isAtEnd = true
-		return fmt.Errorf("no leaf pages found")
+		return err
 	}
-
-	// 获取最后一个叶子页面
-	lastPageNo := leafPages[len(leafPages)-1]
-	lastPage, err := it.index.GetPage(it.ctx, lastPageNo)
-	if err != nil {
-		return fmt.Errorf("failed to get last page: %v", err)
-	}
-
-	if len(lastPage.Records) == 0 {
-		it.isValid = false
-		it.isAtEnd = true
-		return fmt.Errorf("last page is empty")
-	}
-
-	// 定位到最后一个记录
-	it.currentPage = lastPage
-	it.currentPageNo = lastPageNo
-	it.currentSlot = uint16(len(lastPage.Records) - 1)
-	it.currentRecord = &lastPage.Records[it.currentSlot]
-	it.isValid = true
-	it.isAtBegin = false
-	it.isAtEnd = false
-
+	it.position(p, i)
 	return nil
 }
 
 // SeekTo 定位到指定键值
 func (it *IndexIteratorImpl) SeekTo(key []byte) error {
-	// 搜索指定键值
-	record, err := it.index.Search(it.ctx, key)
+	it.index.treeMu.RLock()
+	defer it.index.treeMu.RUnlock()
+	p, _, slot, err := it.index.lowerBound(it.ctx, key)
 	if err != nil {
-		return fmt.Errorf("failed to search key: %v", err)
+		return err
 	}
-
-	// 获取记录所在的页面
-	page, err := it.index.GetPage(it.ctx, record.PageNo)
-	if err != nil {
-		return fmt.Errorf("failed to get page: %v", err)
+	if slot >= len(p.Records) || p.Records[slot].DeleteMark || it.index.compareKeys(p.Records[slot].Key, key) != 0 {
+		return fmt.Errorf("record not found")
 	}
-
-	// 在页面中查找记录位置
-	for i, pageRecord := range page.Records {
-		if it.index.compareKeys(pageRecord.Key, key) == 0 {
-			it.currentPage = page
-			it.currentPageNo = record.PageNo
-			it.currentSlot = uint16(i)
-			it.currentRecord = &pageRecord
-			it.isValid = true
-			it.isAtBegin = false
-			it.isAtEnd = false
-			return nil
-		}
-	}
-
-	return fmt.Errorf("record not found in page")
+	it.currentPage, it.currentPageNo, it.currentSlot = p, p.PageNo, uint16(slot)
+	it.currentRecord = &p.Records[slot]
+	it.isValid, it.isAtBegin, it.isAtEnd = true, false, false
+	return nil
 }
 
 // Current 获取当前记录
@@ -269,13 +213,16 @@ func (it *IndexIteratorImpl) Close() error {
 // trySeekFirst 尝试定位到第一个记录
 func (it *IndexIteratorImpl) trySeekFirst() bool {
 	err := it.SeekFirst()
+	it.isAtBegin = err == nil
 	return err == nil
 }
 
 // seekToFirst 定位到第一个记录
 func (it *IndexIteratorImpl) seekToFirst() (*IndexRecord, error) {
 	// 获取第一个叶子页面
-	firstLeafPageNo, err := it.index.GetFirstLeafPage(it.ctx)
+	it.index.treeMu.RLock()
+	defer it.index.treeMu.RUnlock()
+	firstLeafPageNo, err := it.index.getFirstLeafPage(it.ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get first leaf page: %v", err)
 	}
@@ -286,20 +233,12 @@ func (it *IndexIteratorImpl) seekToFirst() (*IndexRecord, error) {
 		return nil, fmt.Errorf("failed to get first page: %v", err)
 	}
 
-	if len(firstPage.Records) == 0 {
+	p, i, err := it.liveSlot(firstPage, 0, 1)
+	if err != nil {
 		it.isValid = false
 		it.isAtEnd = true
-		return nil, fmt.Errorf("first page is empty")
+		return nil, err
 	}
-
-	// 定位到第一个记录
-	it.currentPage = firstPage
-	it.currentPageNo = firstLeafPageNo
-	it.currentSlot = 0
-	it.currentRecord = &firstPage.Records[0]
-	it.isValid = true
-	it.isAtBegin = false
-	it.isAtEnd = false
-
+	it.position(p, i)
 	return it.currentRecord, nil
 }

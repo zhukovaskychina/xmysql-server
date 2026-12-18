@@ -1145,7 +1145,10 @@ func TestWindowQuerySupportsWindowOnlyProjection(t *testing.T) {
 	mustExecSQL(t, executor, "", "create database app")
 	mustExecSQL(t, executor, "app", "create table users (id int primary key)")
 	mustExecSQL(t, executor, "app", "insert into users (id) values (2), (1)")
+	// No outer ORDER BY. A clustered scan can return either physical order.
 	rows := mustQuerySQL(t, executor, "app", "select row_number() over (order by id) as rn from users")
+	require.ElementsMatch(t, [][]interface{}{{"2"}, {"1"}}, rows)
+	rows = mustQuerySQL(t, executor, "app", "select row_number() over (order by id) as rn from users order by id desc")
 	require.Equal(t, [][]interface{}{{"2"}, {"1"}}, rows)
 }
 

@@ -1668,16 +1668,16 @@ func (e *XMySQLExecutor) executePerformanceSchemaStatementHistogramSelect(query 
 				counts = &bucketCounts{counts: make([]int64, len(performanceSchemaStatementHistogramBounds)+1)}
 				grouped[key] = counts
 			}
-			for _, timer := range event.LatencySamples {
-				counts.counts[performanceSchemaStatementHistogramBucket(timer)]++
-				counts.total++
+			for i, n := range event.Buckets {
+				counts.counts[i] += n
+				counts.total += n
 			}
 		}
 	} else {
 		counts := &bucketCounts{counts: make([]int64, len(performanceSchemaStatementHistogramBounds)+1)}
-		for _, timer := range e.metricsRecorder.StatementHistogramSamples() {
-			counts.counts[performanceSchemaStatementHistogramBucket(timer)]++
-			counts.total++
+		for i, n := range e.metricsRecorder.StatementHistogramCounts() {
+			counts.counts[i] += n
+			counts.total += n
 		}
 		grouped[""] = counts
 	}
@@ -2396,88 +2396,12 @@ func (e *XMySQLExecutor) executePerformanceSchemaTransactionSummaryRegistrySelec
 	if e == nil {
 		return newInformationSchemaSelectResult(name, columns, nil)
 	}
-	type summary struct {
-		threadID                                 int64
-		user, host                               string
-		count, readWrite, readOnly               int64
-		sum, min, max                            int64
-		sumReadWrite, minReadWrite, maxReadWrite int64
-		sumReadOnly, minReadOnly, maxReadOnly    int64
-	}
-	byKey := make(map[string]*summary)
 	e.performanceSchemaMu.RLock()
-	events := append([]performanceSchemaTransactionEvent(nil), e.performanceSchemaTransactionSummaries...)
-	resetEvents := append([]performanceSchemaTransactionEvent(nil), e.performanceSchemaTransactionSummaryReset...)
-	dimensionReset := uint64(0)
-	if e.performanceSchemaTransactionSummaryDimensionReset != nil {
-		dimensionReset = e.performanceSchemaTransactionSummaryDimensionReset[dimension]
+	byKey := make(map[string]transactionSummary, len(e.performanceSchemaTransactionSummaries[dimension]))
+	for key, row := range e.performanceSchemaTransactionSummaries[dimension] {
+		byKey[key] = *row
 	}
 	e.performanceSchemaMu.RUnlock()
-	for _, event := range events {
-		threadID := int64(0)
-		if len(event.Row) > 0 {
-			threadID = int64Param(event.Row[0])
-		}
-		user, host := event.User, event.Host
-		if host == "" {
-			host = "localhost"
-		}
-		key := performanceSchemaTransactionSummaryKey(threadID, user, host, dimension)
-		if dimensionReset > 0 && event.Sequence <= dimensionReset {
-			if _, exists := byKey[key]; !exists {
-				byKey[key] = &summary{threadID: threadID, user: user, host: host}
-			}
-			continue
-		}
-		item := byKey[key]
-		if item == nil {
-			item = &summary{threadID: threadID, user: user, host: host}
-			byKey[key] = item
-		}
-		item.count++
-		timerWait := event.TimerWait
-		item.sum += timerWait
-		if item.count == 1 || timerWait < item.min {
-			item.min = timerWait
-		}
-		if timerWait > item.max {
-			item.max = timerWait
-		}
-		if len(event.Row) > 13 && strings.EqualFold(fmt.Sprint(event.Row[13]), "READ ONLY") {
-			item.readOnly++
-			item.sumReadOnly += timerWait
-			if item.readOnly == 1 || timerWait < item.minReadOnly {
-				item.minReadOnly = timerWait
-			}
-			if timerWait > item.maxReadOnly {
-				item.maxReadOnly = timerWait
-			}
-		} else {
-			item.readWrite++
-			item.sumReadWrite += timerWait
-			if item.readWrite == 1 || timerWait < item.minReadWrite {
-				item.minReadWrite = timerWait
-			}
-			if timerWait > item.maxReadWrite {
-				item.maxReadWrite = timerWait
-			}
-		}
-	}
-	for _, event := range resetEvents {
-		threadID := int64(0)
-		if len(event.Row) > 0 {
-			threadID = int64Param(event.Row[0])
-		}
-		user, host := event.User, event.Host
-		if host == "" {
-			host = "localhost"
-		}
-		key := performanceSchemaTransactionSummaryKey(threadID, user, host, dimension)
-		if _, exists := byKey[key]; exists {
-			continue
-		}
-		byKey[key] = &summary{threadID: threadID, user: user, host: host}
-	}
 	keys := make([]string, 0, len(byKey))
 	for key := range byKey {
 		keys = append(keys, key)

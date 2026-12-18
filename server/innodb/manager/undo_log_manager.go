@@ -1,10 +1,11 @@
 package manager
 
 import (
-	"encoding/binary"
+	"bytes"
 	"errors"
 	"fmt"
-	"io"
+	formatmvcc "github.com/zhukovaskychina/xmysql-server/server/innodb/storage/format/mvcc"
+
 	"os"
 	"path/filepath"
 	"sync"
@@ -15,19 +16,31 @@ import (
 
 // UndoLogManager 撤销日志管理器
 type UndoLogManager struct {
-	mu       sync.RWMutex
-	logs     map[int64][]UndoLogEntry // 事务ID -> Undo日志列表
-	undoDir  string                   // Undo日志目录
-	undoFile *os.File                 // Undo日志文件
+	points        map[int64]*pointWrite // private, not part of durable history
+	history       historyBudget
+	reclaimer     undoReclaimer
+	retired       retiredBlobs
+	purgeMu       sync.Mutex
+	purgeStopped  bool
+	purgeWorkers  int
+	control       purgeControl
+	releasedPages uint64
+	mu            sync.RWMutex
+	logs          map[int64][]UndoLogEntry // 事务ID -> Undo日志列表
+	undoDir       string                   // Undo日志目录
+	group         undoGroup
+	pages         undoPages
+	writeGroups   uint64
+	undoFile      *os.File // Undo日志文件
 
 	// 事务状态跟踪
 	activeTxns    map[int64]bool // 活跃事务集合
 	oldestTxnTime time.Time      // 最老事务开始时间
 
 	// Purge相关
-	purgeQueue     []int64       // 待清理事务队列
 	purgeThreshold time.Duration // Purge阈值（事务提交后多久可清理）
-	purgeChan      chan int64    // Purge通知通道
+	lastCompaction time.Time
+	purgeChan      chan struct{} // Purge通知通道
 	shutdown       chan struct{} // 关闭信号
 	closed         bool
 
@@ -45,8 +58,22 @@ type UndoLogManager struct {
 	clrLogs map[int64][]uint64 // 事务ID -> CLR LSN列表
 	clrMu   sync.RWMutex       // CLR锁
 
-	// LSN管理器（用于生成CLR的LSN）
-	lsnManager *LSNManager
+	highLSN   uint64
+	highTx    int64
+	failure   error
+	committed map[int64]time.Time
+	// viewsMu protects pins independently of page IO. When both locks are
+	// needed, acquire mu before viewsMu.
+	viewsMu                          sync.RWMutex
+	views                            map[*formatmvcc.ReadView]bool
+	reverting                        map[int64]bool
+	reclaimable, purged, compactions uint64
+	totalLogs                        int
+	worker                           sync.WaitGroup
+	links                            map[uint64]*rowLink
+	rows                             rowVersions
+	changes                          map[string]ClusteredChanges
+	rowRollback                      func(UndoLogEntry) error
 }
 
 // NewUndoLogManager 创建新的撤销日志管理器
@@ -57,29 +84,46 @@ func NewUndoLogManager(undoDir string) (*UndoLogManager, error) {
 
 	undoFile, err := os.OpenFile(
 		filepath.Join(undoDir, "undo.log"),
-		os.O_CREATE|os.O_RDWR|os.O_APPEND,
-		0644,
+		os.O_CREATE|os.O_RDWR,
+		0600,
 	)
 	if err != nil {
 		return nil, err
 	}
 
 	manager := &UndoLogManager{
-		logs:           make(map[int64][]UndoLogEntry),
-		activeTxns:     make(map[int64]bool),
-		undoDir:        undoDir,
-		undoFile:       undoFile,
-		purgeQueue:     make([]int64, 0),
+		history:      historyBudget{limit: 64 << 20},
+		retired:      make(retiredBlobs),
+		purgeWorkers: 4,
+		logs:         make(map[int64][]UndoLogEntry),
+		activeTxns:   make(map[int64]bool),
+		undoDir:      undoDir,
+		undoFile:     undoFile,
+
 		purgeThreshold: 5 * time.Minute, // 默认5分钟后清理
-		purgeChan:      make(chan int64, 100),
+		purgeChan:      make(chan struct{}, 1),
 		shutdown:       make(chan struct{}),
 		formatter:      NewUndoLogFormatter(),
 		versionChains:  make(map[uint64]*VersionChain),
 		clrLogs:        make(map[int64][]uint64),
-		lsnManager:     NewLSNManager(1), // 从LSN 1开始
+		links:          make(map[uint64]*rowLink),
+		rows:           rowVersions{},
+		changes:        make(map[string]ClusteredChanges),
+		committed:      map[int64]time.Time{}, views: map[*formatmvcc.ReadView]bool{}, reverting: map[int64]bool{},
 	}
 
-	// 启动Purge协程
+	err = manager.loadFile()
+	if err == nil {
+		err = manager.trimUnpublishedPages()
+	}
+	if err != nil {
+		_ = manager.pages.close()
+		if manager.undoFile != nil {
+			_ = manager.undoFile.Close()
+		}
+		return nil, err
+	}
+	manager.worker.Add(1)
 	go manager.purgeWorker()
 
 	return manager, nil
@@ -94,73 +138,16 @@ func (u *UndoLogManager) SetRollbackExecutor(executor RollbackExecutor) {
 
 // Append 追加一条撤销日志
 func (u *UndoLogManager) Append(entry *UndoLogEntry) error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-
-	// 设置创建时间
-	if u.closed {
-		return fmt.Errorf("undo log manager is closed")
-	}
-
-	entry.Timestamp = time.Now()
-
-	// 如果是新事务，更新活跃事务集合
-	if !u.activeTxns[entry.TrxID] {
-		u.activeTxns[entry.TrxID] = true
-		if u.oldestTxnTime.IsZero() || entry.Timestamp.Before(u.oldestTxnTime) {
-			u.oldestTxnTime = entry.Timestamp
-		}
-	}
-
-	// 添加到内存中
-	u.logs[entry.TrxID] = append(u.logs[entry.TrxID], *entry)
-
-	// 写入文件
-	return u.writeEntryToFile(entry)
-}
-
-// writeEntryToFile 将Undo日志写入文件
-func (u *UndoLogManager) writeEntryToFile(entry *UndoLogEntry) error {
-	// 写入LSN
-	if u.undoFile == nil {
-		return fmt.Errorf("undo log file is not open")
-	}
-
-	if err := binary.Write(u.undoFile, binary.BigEndian, entry.LSN); err != nil {
-		return err
-	}
-
-	// 写入事务ID
-	if err := binary.Write(u.undoFile, binary.BigEndian, entry.TrxID); err != nil {
-		return err
-	}
-
-	// 写入表ID
-	if err := binary.Write(u.undoFile, binary.BigEndian, entry.TableID); err != nil {
-		return err
-	}
-
-	// 写入操作类型
-	if err := binary.Write(u.undoFile, binary.BigEndian, entry.Type); err != nil {
-		return err
-	}
-
-	// 写入数据
-	dataLen := uint16(len(entry.Data))
-	if err := binary.Write(u.undoFile, binary.BigEndian, dataLen); err != nil {
-		return err
-	}
-	if _, err := u.undoFile.Write(entry.Data); err != nil {
-		return err
-	}
-
-	return u.undoFile.Sync()
+	return u.submit(&undoRequest{entry: entry})
 }
 
 // GetCurrentLSN 获取事务当前的LSN（最后一条Undo日志的LSN）
 func (u *UndoLogManager) GetCurrentLSN(txID int64) uint64 {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
+	if p := u.points[txID]; p != nil {
+		return p.row.LSN
+	}
 
 	logs, exists := u.logs[txID]
 	if !exists || len(logs) == 0 {
@@ -177,163 +164,97 @@ func (u *UndoLogManager) GetCurrentLSN(txID int64) uint64 {
 // 2. 写入CLR（补偿日志记录）确保回滚操作可恢复
 // 3. 正确更新MVCC版本链
 // 4. 支持部分回滚（Savepoint）
-func (u *UndoLogManager) Rollback(txID int64) error {
-	u.mu.Lock()
-	logs, exists := u.logs[txID]
-	if !exists || len(logs) == 0 {
-		delete(u.logs, txID)
-		delete(u.activeTxns, txID)
-		u.mu.Unlock()
-		return nil
-	}
-
-	// 复制日志列表以便在锁外处理
-	undoLogs := make([]UndoLogEntry, len(logs))
-	copy(undoLogs, logs)
-	u.mu.Unlock()
-
-	// 检查回滚执行器
-	if u.rollbackExecutor == nil {
-		return fmt.Errorf("rollback executor not set")
-	}
-
-	logger.Infof("🔄 Starting rollback for transaction %d, %d undo logs to process", txID, len(undoLogs))
-
-	// 步骤1: 按LSN从大到小倒序回滚（从最新的操作开始回滚）
-	rollbackCount := 0
-	for i := len(undoLogs) - 1; i >= 0; i-- {
-		log := &undoLogs[i]
-
-		// 检查是否已经通过CLR回滚
-		if u.isAlreadyRolledBack(txID, log.LSN) {
-			logger.Debugf("  ⏭️  Undo log LSN=%d already rolled back (CLR exists), skipping", log.LSN)
-			continue
-		}
-
-		logger.Debugf("  🔄 Rolling back undo log: LSN=%d, Type=%d, RecordID=%d",
-			log.LSN, log.Type, log.RecordID)
-
-		// 执行回滚操作（根据不同的操作类型调用不同的方法）
-		if err := u.executeUndoLogRollback(log); err != nil {
-			return fmt.Errorf("failed to execute undo log LSN=%d: %v", log.LSN, err)
-		}
-
-		// 步骤2: 写入CLR（补偿日志记录）
-		clrLSN := uint64(u.lsnManager.AllocateLSN())
-		u.recordCLR(txID, clrLSN, log.LSN)
-		logger.Debugf("  ✅ Recorded CLR: CLR_LSN=%d for Undo_LSN=%d", clrLSN, log.LSN)
-
-		// 步骤3: 更新版本链
-		if err := u.updateVersionChain(log); err != nil {
-			logger.Warnf("  ⚠️  Failed to update version chain for LSN=%d: %v", log.LSN, err)
-			// 版本链更新失败不应中断回滚
-		}
-
-		rollbackCount++
-	}
-
-	// 步骤4: 清理事务状态
-	u.mu.Lock()
-	delete(u.logs, txID)
-	delete(u.activeTxns, txID)
-	u.mu.Unlock()
-
-	logger.Infof("✅ Transaction %d rolled back successfully, %d/%d undo logs processed",
-		txID, rollbackCount, len(undoLogs))
-
-	return nil
+func (u *UndoLogManager) Rollback(txID int64) error { return u.rollbackAfter(txID, 0, true) }
+func (u *UndoLogManager) PartialRollback(txID int64, lsn uint64) error {
+	return u.rollbackAfter(txID, lsn, false)
 }
 
-// PartialRollback 部分回滚（回滚到指定保存点）
-func (u *UndoLogManager) PartialRollback(txID int64, savepointLSN uint64) error {
+func (u *UndoLogManager) rollbackAfter(id int64, lsn uint64, finish bool) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-
-	entries, exists := u.logs[txID]
-	if !exists {
-		return errors.New("transaction not found")
+	u.waitUndoLocked(id)
+	if p := u.points[id]; p != nil && p.row.LSN > lsn {
+		delete(u.points, id)
 	}
-
-	if u.rollbackExecutor == nil {
-		return errors.New("rollback executor not set")
+	if !u.committed[id].IsZero() || u.reverting[id] {
+		return errors.New("transaction already committed or rolling back")
 	}
-
-	// 找到保存点位置
-	savepointIdx := -1
-	for i, entry := range entries {
-		if entry.LSN == savepointLSN {
-			savepointIdx = i
-			break
+	if !u.activeTxns[id] {
+		if !finish && lsn != 0 {
+			return errors.New("transaction not found")
+		}
+		return nil
+	}
+	entries := u.logs[id]
+	keep := 0
+	if lsn != 0 {
+		for i := range entries {
+			if entries[i].LSN == lsn {
+				keep = i + 1
+				break
+			}
+		}
+		if keep == 0 {
+			return fmt.Errorf("savepoint LSN %d not found", lsn)
 		}
 	}
-
-	if savepointIdx == -1 {
-		return fmt.Errorf("savepoint LSN %d not found", savepointLSN)
-	}
-
-	// 回滚保存点之后的操作
-	for i := len(entries) - 1; i > savepointIdx; i-- {
-		entry := entries[i]
-		if err := u.executeRollback(&entry); err != nil {
-			return fmt.Errorf("rollback entry %d failed: %v", i, err)
+	u.reverting[id] = true
+	defer delete(u.reverting, id)
+	for i := len(entries) - 1; i >= keep; i-- {
+		e, readErr := u.materialize(entries[i])
+		if readErr != nil {
+			return readErr
+		}
+		e.Data = bytes.Clone(e.Data)
+		executor, handler, reclaimer := u.rollbackExecutor, u.rowRollback, u.reclaimer
+		u.mu.Unlock()
+		var err error
+		if e.Type == LOG_TYPE_CLUSTERED && handler != nil {
+			err = handler(e)
+		} else {
+			err = u.executeUndoLogRollback(executor, &e)
+		}
+		var record RetiredRecord
+		var tasks []byte
+		if err == nil {
+			record, err = reclaimer.collect(e, true)
+		}
+		if err == nil {
+			tasks, err = packReclaims(record.Blobs)
+		}
+		if err == nil {
+			// The rollback owner holds the row locks and u.reverting[id].
+			// Share the writer and fsync with unrelated before-images. The
+			// last compensation and finish marker have one durability fence.
+			err = u.submit(&undoRequest{entry: &e, compensate: &undoCompensation{
+				record: record, tasks: tasks, finish: finish && i == 0,
+			}})
+		}
+		u.mu.Lock()
+		if err != nil {
+			return fmt.Errorf("failed to execute undo log LSN=%d: %w", e.LSN, err)
 		}
 	}
-
-	// 截断日志列表
-	u.logs[txID] = entries[:savepointIdx+1]
-
-	return nil
-}
-
-// executeRollback 执行单条Undo日志的回滚
-func (u *UndoLogManager) executeRollback(entry *UndoLogEntry) error {
-	// 检查是否已经回滚过（通过CLR检查）
-	if u.isAlreadyRolledBack(entry.TrxID, entry.LSN) {
-		return nil // 已回滚，跳过
-	}
-
-	var err error
-	switch entry.Type {
-	case LOG_TYPE_INSERT:
-		// INSERT的回滚：删除记录
-		// entry.Data包含主键数据
-		err = u.rollbackExecutor.DeleteRecord(entry.TableID, entry.RecordID, entry.Data)
-
-	case LOG_TYPE_UPDATE:
-		// UPDATE的回滚：恢复旧值
-		bitmap, oldData, parseErr := u.formatter.ParseUpdateUndo(entry.Data)
-		if parseErr != nil {
-			return parseErr
+	if finish {
+		if len(entries) == 0 {
+			if err := u.persistLocked(undoFinished, UndoLogEntry{TrxID: id}); err != nil {
+				return err
+			}
 		}
-		err = u.rollbackExecutor.UpdateRecord(entry.TableID, entry.RecordID, oldData, bitmap)
-
-	case LOG_TYPE_DELETE:
-		// DELETE的回滚：重新插入
-		// entry.Data包含完整记录
-		err = u.rollbackExecutor.InsertRecord(entry.TableID, entry.RecordID, entry.Data)
-
-	default:
-		return fmt.Errorf("unknown undo log type: %d", entry.Type)
+		delete(u.logs, id)
+		delete(u.activeTxns, id)
+		u.updateOldestLocked()
 	}
-
-	if err != nil {
-		return err
+	if u.reclaimable > 0 && (len(u.logs) == 0 || u.reclaimable >= 128) {
+		u.wakePurge(500 * time.Millisecond)
 	}
-
-	// 生成CLR（补偿日志记录）防止重复回滚
-	clrLSN := uint64(u.lsnManager.AllocateLSN())
-	u.recordCLR(entry.TrxID, clrLSN, entry.LSN)
-
-	// 更新版本链（如果需要）
-	u.updateVersionChainOnRollback(entry)
-
 	return nil
 }
 
 // executeUndoLogRollback 执行单条Undo日志的回滚
 // 根据不同的操作类型（INSERT/UPDATE/DELETE）调用对应的回滚方法
-func (u *UndoLogManager) executeUndoLogRollback(entry *UndoLogEntry) error {
-	if u.rollbackExecutor == nil {
+func (u *UndoLogManager) executeUndoLogRollback(executor RollbackExecutor, entry *UndoLogEntry) error {
+	if executor == nil {
 		return fmt.Errorf("rollback executor not set")
 	}
 
@@ -343,7 +264,7 @@ func (u *UndoLogManager) executeUndoLogRollback(entry *UndoLogEntry) error {
 		// INSERT的回滚：删除记录
 		logger.Debugf("    ↩️  Rollback INSERT: Delete record (tableID=%d, recordID=%d)",
 			entry.TableID, entry.RecordID)
-		err = u.rollbackExecutor.DeleteRecord(entry.TableID, entry.RecordID, entry.Data)
+		err = executor.DeleteRecord(entry.TableID, entry.RecordID, entry.Data)
 
 	case LOG_TYPE_UPDATE:
 		// UPDATE的回滚：恢复旧值
@@ -353,13 +274,13 @@ func (u *UndoLogManager) executeUndoLogRollback(entry *UndoLogEntry) error {
 		}
 		logger.Debugf("    ↩️  Rollback UPDATE: Restore old values (tableID=%d, recordID=%d)",
 			entry.TableID, entry.RecordID)
-		err = u.rollbackExecutor.UpdateRecord(entry.TableID, entry.RecordID, oldData, bitmap)
+		err = executor.UpdateRecord(entry.TableID, entry.RecordID, oldData, bitmap)
 
 	case LOG_TYPE_DELETE:
 		// DELETE的回滚：重新插入
 		logger.Debugf("    ↩️  Rollback DELETE: Re-insert record (tableID=%d, recordID=%d)",
 			entry.TableID, entry.RecordID)
-		err = u.rollbackExecutor.InsertRecord(entry.TableID, entry.RecordID, entry.Data)
+		err = executor.InsertRecord(entry.TableID, entry.RecordID, entry.Data)
 
 	default:
 		return fmt.Errorf("unknown undo log type: %d", entry.Type)
@@ -400,20 +321,44 @@ func (u *UndoLogManager) updateVersionChain(log *UndoLogEntry) error {
 
 // Cleanup 清理事务的Undo日志
 func (u *UndoLogManager) Cleanup(txID int64) {
+	u.purgeMu.Lock()
+	defer u.purgeMu.Unlock()
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	u.waitUndoLocked(txID)
+	if u.reverting[txID] || u.neededLocked(txID) {
+		return
+	}
+	if _, ok := u.logs[txID]; ok {
+		if err := u.persistLocked(undoFinished, UndoLogEntry{TrxID: txID}); err != nil {
+			return
+		}
+		u.reclaimable++
+	}
 	u.cleanupLocked(txID)
 }
 
 // cleanupLocked 清理事务（已加锁）
 func (u *UndoLogManager) cleanupLocked(txID int64) {
+	for _, e := range u.logs[txID] {
+		u.history.used -= u.entryBytes(e)
+		u.indexRowLocked(e, false)
+	}
+	u.totalLogs -= len(u.logs[txID])
 	delete(u.logs, txID)
 	delete(u.activeTxns, txID)
 
-	// 清理CLR日志
+	wasCommitted := !u.committed[txID].IsZero()
+	delete(u.committed, txID)
+	// Purge removes committed entries only. Recomputing the active
+	// minimum for each retired transaction makes the entire batch O(N*A).
 	u.ClearCLRLogs(txID)
-
-	// 更新最老事务时间
+	if wasCommitted {
+		return
+	}
+	u.updateOldestLocked()
+}
+func (u *UndoLogManager) updateOldestLocked() {
 	if len(u.activeTxns) == 0 {
 		u.oldestTxnTime = time.Time{}
 	} else {
@@ -429,67 +374,13 @@ func (u *UndoLogManager) cleanupLocked(txID int64) {
 	}
 }
 
-// SchedulePurge 计划清理已提交事务的Undo日志
-func (u *UndoLogManager) SchedulePurge(txID int64) {
-	select {
-	case u.purgeChan <- txID:
-		// 成功加入队列
-	default:
-		// 队列满，直接清理
-		u.Cleanup(txID)
-	}
-}
-
-// purgeWorker Purge工作协程
-func (u *UndoLogManager) purgeWorker() {
-	ticker := time.NewTicker(1 * time.Minute) // 每分钟检查一次
-	defer ticker.Stop()
-
-	for {
-		select {
-		case txID := <-u.purgeChan:
-			// 延迟清理
-			time.AfterFunc(u.purgeThreshold, func() {
-				u.Cleanup(txID)
-			})
-
-		case <-ticker.C:
-			// 定期清理超时事务
-			u.purgeExpiredTransactions()
-
-		case <-u.shutdown:
-			return
-		}
-	}
-}
-
-// purgeExpiredTransactions 清理超时事务
-func (u *UndoLogManager) purgeExpiredTransactions() {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-
-	expiredTxns := make([]int64, 0)
-	threshold := time.Now().Add(-u.purgeThreshold)
-
-	for txID, entries := range u.logs {
-		if len(entries) > 0 && entries[0].Timestamp.Before(threshold) {
-			// 检查是否还是活跃事务
-			if !u.activeTxns[txID] {
-				expiredTxns = append(expiredTxns, txID)
-			}
-		}
-	}
-
-	// 清理超时事务
-	for _, txID := range expiredTxns {
-		u.cleanupLocked(txID)
-	}
-}
-
 // SetPurgeThreshold 设置Purge阈值
 func (u *UndoLogManager) SetPurgeThreshold(threshold time.Duration) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if threshold < u.purgeThreshold && len(u.committed) > 0 {
+		u.wakePurge(0)
+	}
 	u.purgeThreshold = threshold
 }
 
@@ -521,87 +412,45 @@ func (u *UndoLogManager) GetOldestTxnTime() time.Time {
 
 // Recover 从Undo日志文件恢复
 func (u *UndoLogManager) Recover() error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-
-	// 定位到文件开始
-	if _, err := u.undoFile.Seek(0, 0); err != nil {
-		return err
+	// Opening the file already replays the stream before the worker starts.
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	if u.closed {
+		return os.ErrClosed
 	}
-
-	// 读取并加载Undo日志
-	for {
-		var entry UndoLogEntry
-
-		// 读取LSN
-		if err := binary.Read(u.undoFile, binary.BigEndian, &entry.LSN); err != nil {
-			if err == io.EOF {
-				break
-			}
-			return err
-		}
-
-		// 读取事务ID
-		if err := binary.Read(u.undoFile, binary.BigEndian, &entry.TrxID); err != nil {
-			return err
-		}
-
-		// 读取表ID
-		if err := binary.Read(u.undoFile, binary.BigEndian, &entry.TableID); err != nil {
-			return err
-		}
-
-		// 读取操作类型
-		if err := binary.Read(u.undoFile, binary.BigEndian, &entry.Type); err != nil {
-			return err
-		}
-
-		// 读取数据
-		var dataLen uint16
-		if err := binary.Read(u.undoFile, binary.BigEndian, &dataLen); err != nil {
-			return err
-		}
-		entry.Data = make([]byte, dataLen)
-		if _, err := u.undoFile.Read(entry.Data); err != nil {
-			return err
-		}
-
-		// 设置时间戳
-		entry.Timestamp = time.Now()
-
-		// 添加到内存中
-		u.logs[entry.TrxID] = append(u.logs[entry.TrxID], entry)
-
-		// 更新活跃事务集合
-		if !u.activeTxns[entry.TrxID] {
-			u.activeTxns[entry.TrxID] = true
-			if u.oldestTxnTime.IsZero() || entry.Timestamp.Before(u.oldestTxnTime) {
-				u.oldestTxnTime = entry.Timestamp
-			}
-		}
-	}
-
-	return nil
+	return u.failure
 }
 
-// Close 关闭Undo日志管理器
-func (u *UndoLogManager) Close() error {
-	// 发送关闭信号
+// StopPurge fences the background and explicit workers before storage closes.
+func (u *UndoLogManager) StopPurge() {
 	u.mu.Lock()
-	if u.closed {
-		u.mu.Unlock()
-		return nil
+	if !u.purgeStopped {
+		u.purgeStopped = true
+		close(u.shutdown)
 	}
-	u.closed = true
-	close(u.shutdown)
+	u.mu.Unlock()
+	// Signal sleepers first, then fence any pass already past purgeStatus.
+	u.purgeMu.Lock()
+	u.purgeMu.Unlock()
+	u.worker.Wait()
+}
+func (u *UndoLogManager) Close() error {
+	u.StopPurge()
+	u.mu.Lock()
+	u.waitUndoLocked(0)
+	if !u.closed {
+		u.closed = true
+	}
 	defer u.mu.Unlock()
-
-	if u.undoFile == nil {
-		return nil
+	if err := u.pages.close(); err != nil {
+		u.failure = errors.Join(u.failure, err)
 	}
-	err := u.undoFile.Close()
+	if u.undoFile == nil {
+		return u.failure
+	}
+	err := errors.Join(u.group.reserve.trim(u.undoFile), u.undoFile.Close())
 	u.undoFile = nil
-	return err
+	return errors.Join(err, u.failure)
 }
 
 // GetLogs 获取指定事务的Undo日志列表
@@ -617,6 +466,15 @@ func (u *UndoLogManager) GetLogs(txID int64) []UndoLogEntry {
 	// 返回副本，避免外部修改
 	result := make([]UndoLogEntry, len(logs))
 	copy(result, logs)
+	for i := range result {
+		e, err := u.materialize(result[i])
+		if err != nil {
+			logger.Errorf("undo lookup failed: %v", err)
+			return nil
+		}
+		result[i].Data = bytes.Clone(e.Data)
+		result[i].slot = undoSlot{}
+	}
 	return result
 }
 
@@ -625,15 +483,25 @@ func (u *UndoLogManager) GetStats() *UndoLogStats {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
 
-	totalLogs := 0
-	for _, entries := range u.logs {
-		totalLogs += len(entries)
+	u.viewsMu.RLock()
+	activeViews := len(u.views)
+	u.viewsMu.RUnlock()
+	var plan PurgePlan
+	if last := u.control.last.Load(); last != nil {
+		plan = *last
 	}
-
 	return &UndoLogStats{
+		PurgePlan: plan, PurgePauses: u.control.pauses.Load(),
+		PendingBlobs: len(u.retired),
+		Pages:        u.pages.count, ReleasedPages: u.releasedPages, PurgeWorkers: u.purgeWorkers,
+		PurgedRows: u.reclaimer.rows, PurgedIndexes: u.reclaimer.indexes, FreedBlobs: u.reclaimer.blobs,
+		WriteGroups:    u.writeGroups,
 		ActiveTxns:     len(u.activeTxns),
-		TotalLogs:      totalLogs,
-		PendingPurge:   len(u.purgeChan),
+		TotalLogs:      u.totalLogs,
+		PendingPurge:   len(u.committed),
+		ActiveViews:    activeViews,
+		Purged:         u.purged,
+		Compactions:    u.compactions,
 		PurgeThreshold: u.purgeThreshold,
 		OldestTxnTime:  u.oldestTxnTime,
 	}
@@ -641,11 +509,22 @@ func (u *UndoLogManager) GetStats() *UndoLogStats {
 
 // UndoLogStats Undo日志统计信息
 type UndoLogStats struct {
-	ActiveTxns     int           `json:"active_txns"`
-	TotalLogs      int           `json:"total_logs"`
-	PendingPurge   int           `json:"pending_purge"`
-	PurgeThreshold time.Duration `json:"purge_threshold"`
-	OldestTxnTime  time.Time     `json:"oldest_txn_time"`
+	PurgePlan                             PurgePlan
+	PurgePauses                           uint64
+	Pages                                 int64
+	ReleasedPages                         uint64
+	PurgeWorkers                          int
+	PendingBlobs                          int `json:"pending_blobs"`
+	PurgedRows, PurgedIndexes, FreedBlobs uint64
+	WriteGroups                           uint64        `json:"write_groups"`
+	Compactions                           uint64        `json:"compactions"`
+	ActiveViews                           int           `json:"active_views"`
+	Purged                                uint64        `json:"purged"`
+	ActiveTxns                            int           `json:"active_txns"`
+	TotalLogs                             int           `json:"total_logs"`
+	PendingPurge                          int           `json:"pending_purge"`
+	PurgeThreshold                        time.Duration `json:"purge_threshold"`
+	OldestTxnTime                         time.Time     `json:"oldest_txn_time"`
 }
 
 // VersionChain MVCC版本链
@@ -842,30 +721,20 @@ func (u *UndoLogManager) updateVersionChainOnRollback(entry *UndoLogEntry) {
 
 // BuildVersionChain 为记录构建版本链
 func (u *UndoLogManager) BuildVersionChain(recordID uint64, txID int64) (*VersionChain, error) {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
 	u.versionMu.Lock()
 	defer u.versionMu.Unlock()
-
-	// 检查是否已存在版本链
-	if chain, exists := u.versionChains[recordID]; exists {
-		return chain, nil
-	}
-
-	// 创建新的版本链
 	chain := NewVersionChain(recordID)
-
-	// 从Undo日志中构建版本链
-	u.mu.RLock()
-	entries, exists := u.logs[txID]
-	u.mu.RUnlock()
-
-	if exists {
-		for i := len(entries) - 1; i >= 0; i-- {
-			entry := &entries[i]
-			// 添加版本到版本链
-			chain.AddVersion(entry.TrxID, entry.LSN, entry.LSN, entry.Data)
+	for _, e := range u.logs[txID] {
+		if e.RecordID == recordID {
+			value, err := u.materialize(e)
+			if err != nil {
+				return nil, err
+			}
+			chain.AddVersion(e.TrxID, e.LSN, e.LSN, bytes.Clone(value.Data))
 		}
 	}
-
 	u.versionChains[recordID] = chain
 	return chain, nil
 }
@@ -951,7 +820,7 @@ func (u *UndoLogManager) GetVisibleVersion(recordID uint64, readView interface{}
 		return nil, 0, err
 	}
 
-	return version.data, version.lsn, nil
+	return bytes.Clone(version.data), version.lsn, nil
 }
 
 // GetVersionChainLength 获取版本链长度（用于监控和调试）

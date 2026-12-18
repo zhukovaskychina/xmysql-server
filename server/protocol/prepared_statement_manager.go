@@ -3,7 +3,9 @@ package protocol
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/zhukovaskychina/xmysql-server/server/innodb/sqlparser"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +31,8 @@ func NewPreparedStatementManager() *PreparedStatementManager {
 
 // PreparedStatement 预编译语句
 type PreparedStatement struct {
+	point            *sqlparser.PreparedPoint
+	positions        []int
 	ID               uint32            // 语句ID
 	SQL              string            // 原始SQL
 	ParamCount       uint16            // 参数数量
@@ -85,10 +89,15 @@ func (m *PreparedStatementManager) Prepare(sql string) (*PreparedStatement, erro
 	stmtID := atomic.AddUint32(&m.nextID, 1)
 
 	// 解析SQL，提取参数
-	paramCount := uint16(len(sqlPlaceholderPositions(sql)))
+	positions := sqlPlaceholderPositions(sql)
+	if len(positions) > 65535 {
+		return nil, fmt.Errorf("too many parameters")
+	}
+	paramCount := uint16(len(positions))
 
 	// 创建预编译语句
 	stmt := &PreparedStatement{
+		positions:   positions,
 		ID:          stmtID,
 		SQL:         sql,
 		ParamCount:  paramCount,
@@ -100,6 +109,9 @@ func (m *PreparedStatementManager) Prepare(sql string) (*PreparedStatement, erro
 		LastUsedAt:  time.Now(),
 	}
 
+	if paramCount == 1 && strings.HasPrefix(strings.ToLower(strings.TrimSpace(sql)), "select ") {
+		stmt.point = sqlparser.CompilePoint(sql)
+	}
 	// 初始化参数元数据
 	for i := uint16(0); i < paramCount; i++ {
 		stmt.Params[i] = &ParamMetadata{
@@ -529,3 +541,16 @@ func encodeColumnDefinition(col *ColumnMetadata, seqID byte) []byte {
 }
 
 // 注意：appendLengthEncodedString 和 addPacketHeader 函数在 mysql_codec.go 中定义
+
+// BoundPoint accepts only a decimal token inserted at the compiled marker.
+// Arbitrary strings, negative values and long data keep the regular parser.
+func (s *PreparedStatement) BoundPoint(bound string) *sqlparser.BoundPoint {
+	if s.point == nil || len(s.positions) != 1 {
+		return nil
+	}
+	pos := s.positions[0]
+	if pos >= len(s.SQL) || len(bound) < len(s.SQL) || !strings.HasPrefix(bound, s.SQL[:pos]) || !strings.HasSuffix(bound, s.SQL[pos+1:]) {
+		return nil
+	}
+	return s.point.BindDigits(bound, bound[pos:pos+len(bound)-len(s.SQL)+1])
+}

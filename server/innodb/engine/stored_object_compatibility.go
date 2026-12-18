@@ -1032,10 +1032,7 @@ func (e *XMySQLExecutor) performanceSchemaStoredProgramStatementStats(session se
 				stats.cpuTime += cpuDelta
 				stats.cpuTimeCaptured = true
 			}
-			start := len(previous.LatencySamples)
-			if start > len(row.LatencySamples) {
-				start = len(row.LatencySamples)
-			}
+			start := max(0, len(row.LatencySamples)-int(deltaCount))
 			for _, timer := range row.LatencySamples[start:] {
 				if stats.min < 0 || timer < stats.min {
 					stats.min = timer

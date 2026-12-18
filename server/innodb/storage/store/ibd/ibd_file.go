@@ -77,10 +77,14 @@ const (
 // IBD_File represents a physical InnoDB tablespace file
 type IBD_File struct {
 	sync.RWMutex
+	// The handle lock excludes close/truncate/sync. Stripe only page I/O
+	// so concurrent access to a single physical page cannot tear its image.
+	pageLocks [64]sync.RWMutex
 	// File information
 	filePath string   // Full path to the .ibd file
 	file     *os.File // File handle
 	// Metadata
+	epoch   uint64
 	spaceID uint32 // Tablespace ID
 	name    string // Tablespace name
 }
@@ -108,6 +112,12 @@ func (f *IBD_File) Open() error {
 		return fmt.Errorf("failed to open file: %v", err)
 	}
 
+	epoch, err := readEpoch(f.filePath)
+	if err != nil {
+		_ = file.Close()
+		return err
+	}
+	f.epoch = epoch
 	f.file = file
 	observabilitymetrics.DefaultRuntimeRecorder().RecordFileOpen(f.filePath)
 	return nil
@@ -133,6 +143,13 @@ func (f *IBD_File) Create() error {
 	if err != nil {
 		return fmt.Errorf("failed to create file: %v", err)
 	}
+	epoch, err := newEpoch(f.filePath)
+	if err != nil {
+		_ = file.Close()
+		_ = os.Remove(f.filePath)
+		return err
+	}
+	f.epoch = epoch
 	f.file = file
 	observabilitymetrics.DefaultRuntimeRecorder().RecordFileOpen(f.filePath)
 
@@ -162,7 +179,7 @@ func (f *IBD_File) writePageUnsafe(pageNo uint32, page []byte) error {
 		return fmt.Errorf("file not open")
 	}
 
-	if len(page) != common.PageSize {
+	if len(page) == 0 || len(page)%common.PageSize != 0 {
 		return fmt.Errorf("invalid page size: %d", len(page))
 	}
 
@@ -176,7 +193,7 @@ func (f *IBD_File) writePageUnsafe(pageNo uint32, page []byte) error {
 	if err != nil {
 		return fmt.Errorf("failed to write page: %v", err)
 	}
-	if n != common.PageSize {
+	if n != len(page) {
 		return fmt.Errorf("incomplete page write: %d bytes", n)
 	}
 
@@ -191,6 +208,10 @@ func (f *IBD_File) ReadPage(pageNo uint32) ([]byte, error) {
 	if f.file == nil {
 		return nil, fmt.Errorf("file not open")
 	}
+
+	lock := &f.pageLocks[pageNo%uint32(len(f.pageLocks))]
+	lock.RLock()
+	defer lock.RUnlock()
 
 	// Allocate page buffer
 	page := make([]byte, common.PageSize)
@@ -214,49 +235,93 @@ func (f *IBD_File) ReadPage(pageNo uint32) ([]byte, error) {
 
 // WritePage writes a page to disk
 func (f *IBD_File) WritePage(pageNo uint32, page []byte) error {
-	f.Lock()
-	defer f.Unlock()
+	if len(page) != PageSize {
+		return fmt.Errorf("invalid page size: %d", len(page))
+	}
+	return f.WritePageRun(pageNo, page)
+}
 
+// WritePageRun issues one positional write for consecutive pages. All page
+// stripes are acquired in ascending order, including runs spanning 63 -> 0.
+func (f *IBD_File) WritePageRun(pageNo uint32, page []byte) error {
+	return f.writePages(pageNo, nil, page)
+}
+
+// WritePageBatch preserves WAL order and leaves intervening pages untouched.
+func (f *IBD_File) WritePageBatch(numbers []uint32, page []byte) error {
+	if len(numbers) == 0 || len(numbers) > doublewriteSlots || len(numbers)*PageSize != len(page) {
+		return fmt.Errorf("invalid page batch")
+	}
+	for i, no := range numbers {
+		for _, prev := range numbers[:i] {
+			if no == prev {
+				return fmt.Errorf("duplicate page %d", no)
+			}
+		}
+	}
+	return f.writePages(numbers[0], numbers, page)
+}
+func (f *IBD_File) writePages(pageNo uint32, numbers []uint32, page []byte) error {
+	n := len(page) / PageSize
+	if n == 0 || n > doublewriteSlots || len(page)%PageSize != 0 || (numbers == nil && uint64(pageNo)+uint64(n) > 1<<32) {
+		return fmt.Errorf("invalid page run at %d: %d bytes", pageNo, len(page))
+	}
+	f.RLock()
+	defer f.RUnlock()
 	if f.file == nil {
 		return fmt.Errorf("file not open")
 	}
-
-	if len(page) != common.PageSize {
-		return fmt.Errorf("invalid page size: %d", len(page))
+	var held [len(f.pageLocks)]bool
+	for i := range n {
+		no := pageNo + uint32(i)
+		if numbers != nil {
+			no = numbers[i]
+		}
+		held[no%uint32(len(held))] = true
 	}
-
-	// Calculate page offset
-	offset := int64(pageNo) * int64(common.PageSize)
-
-	if dw := LookupDoublewrite(f.filePath); dw != nil {
-		if err := dw.Protect(f.spaceID, pageNo, f.filePath, page); err != nil {
-			return fmt.Errorf("doublewrite page %d: %w", pageNo, err)
+	for i, take := range held {
+		if take {
+			f.pageLocks[i].Lock()
 		}
 	}
-
-	// Write page data
-	startedAt := time.Now()
-	n, err := f.file.WriteAt(page, offset)
-	observabilitymetrics.DefaultRuntimeRecorder().RecordFileWriteBytes(f.filePath, int64(n), time.Since(startedAt))
-	if err != nil {
-		return fmt.Errorf("failed to write page: %v", err)
+	defer func() {
+		for i, take := range held {
+			if take {
+				f.pageLocks[i].Unlock()
+			}
+		}
+	}()
+	dw := LookupDoublewrite(f.filePath)
+	if dw != nil {
+		release, err := dw.protectPages(f.spaceID, pageNo, numbers, f.filePath, page, f.epoch)
+		if err != nil {
+			return fmt.Errorf("doublewrite page %d: %w", pageNo, err)
+		}
+		defer release()
 	}
-	if n != common.PageSize {
-		return fmt.Errorf("incomplete page write: %d bytes", n)
+	if numbers == nil {
+		if err := f.writePageUnsafe(pageNo, page); err != nil {
+			return err
+		}
+	} else {
+		for i, no := range numbers {
+			if err := f.writePageUnsafe(no, page[i*PageSize:(i+1)*PageSize]); err != nil {
+				return err
+			}
+		}
 	}
-	if LookupDoublewrite(f.filePath) != nil {
+	if dw != nil {
 		if err := f.file.Sync(); err != nil {
 			return fmt.Errorf("fsync page %d after doublewrite: %w", pageNo, err)
 		}
 	}
-
 	return nil
 }
 
 // Sync flushes file buffers to disk
 func (f *IBD_File) Sync() error {
-	f.RLock()
-	defer f.RUnlock()
+	f.Lock()
+	defer f.Unlock()
 
 	if f.file == nil {
 		return fmt.Errorf("file not open")
@@ -297,9 +362,17 @@ func (f *IBD_File) Delete() error {
 		f.file = nil
 	}
 
+	if err := discardDoublewritePages(f.filePath, 0); err != nil {
+		return err
+	}
 	// Delete file
 	if err := os.Remove(f.filePath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to delete file: %v", err)
+	}
+	for _, suffix := range []string{".epoch", ".freehint"} {
+		if err := os.Remove(f.filePath + suffix); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 
 	return nil
@@ -404,6 +477,9 @@ func (f *IBD_File) TruncateToPages(pageCount uint32) error {
 	targetSize := int64(pageCount) * common.PageSize
 	if targetSize >= info.Size() {
 		return nil
+	}
+	if err := discardDoublewritePages(f.filePath, pageCount); err != nil {
+		return err
 	}
 	if err := f.file.Truncate(targetSize); err != nil {
 		return fmt.Errorf("failed to truncate file: %v", err)

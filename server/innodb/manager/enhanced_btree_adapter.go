@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/zhukovaskychina/xmysql-server/server/innodb/basic"
 	"github.com/zhukovaskychina/xmysql-server/util"
@@ -11,6 +12,7 @@ import (
 
 // EnhancedBTreeAdapter 适配器，让 EnhancedBTreeManager 兼容 basic.BPlusTreeManager 接口
 type EnhancedBTreeAdapter struct {
+	online          atomic.Pointer[OnlineIndexBuild]
 	enhancedManager *EnhancedBTreeManager
 	defaultIndexID  uint64 // 默认索引ID，用于兼容旧接口
 	spaceID         uint32 // 表空间ID
@@ -65,14 +67,17 @@ func (adapter *EnhancedBTreeAdapter) Init(ctx context.Context, spaceId uint32, r
 		metadata.RootPageNo = rootPage
 		index := NewEnhancedBTreeIndex(metadata, adapter.enhancedManager.storageManager, adapter.enhancedManager.config)
 		if err := adapter.enhancedManager.metadataManager.RegisterIndex(metadata); err == nil {
-			if err := index.LoadFromStorage(ctx); err == nil {
+			if err := index.LoadFromStorage(ctx); err != nil {
+				_ = adapter.enhancedManager.metadataManager.RemoveIndex(metadata.IndexID)
+				return fmt.Errorf("open clustered root %d: %w", rootPage, err)
+			} else {
 				adapter.enhancedManager.mu.Lock()
 				adapter.enhancedManager.loadedIndexes[metadata.IndexID] = index
+				adapter.enhancedManager.publishSoleIndexLocked()
 				adapter.enhancedManager.indexLoadOrder = append(adapter.enhancedManager.indexLoadOrder, metadata.IndexID)
 				adapter.enhancedManager.mu.Unlock()
 				return nil
 			}
-			_ = adapter.enhancedManager.metadataManager.RemoveIndex(metadata.IndexID)
 		}
 	}
 
@@ -125,6 +130,7 @@ func (adapter *EnhancedBTreeAdapter) Reset(ctx context.Context) (uint32, error) 
 	}
 	manager.mu.Lock()
 	manager.loadedIndexes[adapter.defaultIndexID] = fresh
+	manager.publishSoleIndexLocked()
 	if len(manager.indexLoadOrder) == 0 || manager.indexLoadOrder[len(manager.indexLoadOrder)-1] != adapter.defaultIndexID {
 		manager.indexLoadOrder = append(manager.indexLoadOrder, adapter.defaultIndexID)
 	}
@@ -173,7 +179,13 @@ func (adapter *EnhancedBTreeAdapter) Insert(ctx context.Context, key interface{}
 		return fmt.Errorf("failed to convert key: %v", err)
 	}
 
-	return adapter.enhancedManager.Insert(ctx, adapter.defaultIndexID, keyBytes, value)
+	if err := adapter.enhancedManager.Insert(ctx, adapter.defaultIndexID, keyBytes, value); err != nil {
+		return err
+	}
+	if b := adapter.online.Load(); b != nil {
+		b.changed(keyBytes)
+	}
+	return nil
 }
 
 // Delete 删除一个键值对
@@ -183,7 +195,13 @@ func (adapter *EnhancedBTreeAdapter) Delete(ctx context.Context, key interface{}
 		return fmt.Errorf("failed to convert key: %v", err)
 	}
 
-	return adapter.enhancedManager.Delete(ctx, adapter.defaultIndexID, keyBytes)
+	if err := adapter.enhancedManager.Delete(ctx, adapter.defaultIndexID, keyBytes); err != nil {
+		return err
+	}
+	if b := adapter.online.Load(); b != nil {
+		b.changed(keyBytes)
+	}
+	return nil
 }
 
 // RangeSearch 范围查询
@@ -228,30 +246,38 @@ func (adapter *EnhancedBTreeAdapter) FullScan(ctx context.Context) ([]basic.Row,
 		return nil, fmt.Errorf("invalid index type")
 	}
 
-	firstLeafPageNo, err := enhancedIndex.GetFirstLeafPage(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	rows := make([]basic.Row, 0)
-	currentPageNo := firstLeafPageNo
-	for currentPageNo != 0 {
-		page, err := enhancedIndex.GetPage(ctx, currentPageNo)
+	return readTreeScan(enhancedIndex, func() ([]basic.Row, error) {
+		firstLeafPageNo, err := enhancedIndex.getFirstLeafPage(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for idx := range page.Records {
-			record := page.Records[idx]
-			if record.DeleteMark {
-				continue
+
+		rows := make([]basic.Row, 0)
+		currentPageNo := firstLeafPageNo
+		seen := map[uint32]bool{}
+		for currentPageNo != 0 {
+			if seen[currentPageNo] {
+				return nil, fmt.Errorf("leaf chain cycle at %d", currentPageNo)
 			}
-			recordCopy := record
-			row := &IndexRecordRowAdapter{record: &recordCopy}
-			rows = append(rows, row)
+			seen[currentPageNo] = true
+			page, err := enhancedIndex.GetPage(ctx, currentPageNo)
+			if err != nil {
+				return nil, err
+			}
+			enhancedIndex.storageManager.GetBufferPoolManager().prefetchLeaf(enhancedIndex.metadata.SpaceID, page.NextPage)
+			for idx := range page.Records {
+				record := page.Records[idx]
+				if record.DeleteMark {
+					continue
+				}
+				recordCopy := record
+				row := &IndexRecordRowAdapter{record: &recordCopy}
+				rows = append(rows, row)
+			}
+			currentPageNo = page.NextPage
 		}
-		currentPageNo = page.NextPage
-	}
-	return rows, nil
+		return rows, nil
+	})
 }
 
 // GetFirstLeafPage 获取第一个叶子节点

@@ -49,13 +49,15 @@ func jdbcTableCatIdentifierPresent(query string) bool {
 
 // XMySQLExecutor SQL执行器结构体
 type XMySQLExecutor struct {
-	infosSchemaManager metadata.InfoSchemaManager // 信息模式管理器
-	conf               *conf.Cfg                  // 配置项
-	metadata           MetadataRepository         // metadata 内容读写
-	metadataFS         MetadataFS                 // metadata 目录/文件生命周期
-	serverStartedAt    time.Time                  // runtime start time used by status/observability views
-	ctx                *ExecutionContext          // 执行上下文
-	results            chan *Result               // 结果通道
+	pointPlans            pointPlanCache
+	onlineIndexBackfilled func()                     // optional observer before the metadata cutover
+	infosSchemaManager    metadata.InfoSchemaManager // 信息模式管理器
+	conf                  *conf.Cfg                  // 配置项
+	metadata              MetadataRepository         // metadata 内容读写
+	metadataFS            MetadataFS                 // metadata 目录/文件生命周期
+	serverStartedAt       time.Time                  // runtime start time used by status/observability views
+	ctx                   *ExecutionContext          // 执行上下文
+	results               chan *Result               // 结果通道
 	// handlers is the statement handler registry built from allStatementHandlers.
 	// Dispatch runs through ExecutionPipeline.Run. Registration order is the
 	// only ordering.
@@ -88,41 +90,39 @@ type XMySQLExecutor struct {
 	metricsRecorder     *observabilitymetrics.RuntimeRecorder
 	// 复制运行时控制：原先散落在 executor 上的 33 个 replication hook/provider
 	// 字段收敛到 replicationControlState，并由 replication 统一暴露。
-	replicationControlState                                           // 默认 ReplicationControl 的状态存储（嵌入以保持既有字段访问）
-	replication                                                       ReplicationControl
-	sessionKill                                                       func(uint32, server.MySQLServerSession) error
-	sessionQueryKill                                                  func(uint32, server.MySQLServerSession) error
-	processlistProvider                                               func() []server.MySQLServerSession
-	eventScheduler                                                    *EventScheduler
-	accountMu                                                         sync.Mutex
-	ddlCoordinatorMu                                                  sync.Mutex
-	ddlCoordinator                                                    *tableDDLCoordinator
-	globalReadLock                                                    globalReadLockGate
-	globalReadLockStateMu                                             sync.Mutex
-	globalReadLockOwner                                               server.MySQLServerSession
-	globalReadLockHeld                                                bool
-	performanceSchemaMu                                               sync.RWMutex
-	performanceSchemaMutexOwnerMu                                     sync.RWMutex
-	performanceSchemaMutexOwners                                      map[string]int64
-	performanceSchemaConsumers                                        map[string]performanceSchemaSetupSetting
-	performanceSchemaInstruments                                      map[string]performanceSchemaSetupSetting
-	performanceSchemaObjects                                          map[performanceSchemaObjectKey]performanceSchemaSetupSetting
-	performanceSchemaLoggers                                          map[string]performanceSchemaTelemetryLogger
-	performanceSchemaMeters                                           map[string]performanceSchemaTelemetryMeter
-	performanceSchemaActors                                           performanceSchemaActorSetting
-	performanceSchemaActorRules                                       map[performanceSchemaActorKey]performanceSchemaActorSetting
-	performanceSchemaThreads                                          map[string]performanceSchemaThreadSetting
-	performanceSchemaMainThreadSetting                                performanceSchemaActorSetting
-	performanceSchemaActorSessions                                    map[server.MySQLServerSession]performanceSchemaActorSetting
-	performanceSchemaThreadSessions                                   map[server.MySQLServerSession]performanceSchemaThreadSetting
-	performanceSchemaTransactionHistoryLong                           []performanceSchemaTransactionEvent
-	performanceSchemaTransactionHistoryLimit                          int
-	performanceSchemaTransactionHistoryLongLimit                      int
-	performanceSchemaTransactionHistoryGeneration                     uint64
-	performanceSchemaTransactionSummaries                             []performanceSchemaTransactionEvent
-	performanceSchemaTransactionSummaryReset                          []performanceSchemaTransactionEvent
-	performanceSchemaTransactionSummarySequence                       uint64
-	performanceSchemaTransactionSummaryDimensionReset                 map[string]uint64
+	replicationControlState                       // 默认 ReplicationControl 的状态存储（嵌入以保持既有字段访问）
+	replication                                   ReplicationControl
+	sessionKill                                   func(uint32, server.MySQLServerSession) error
+	sessionQueryKill                              func(uint32, server.MySQLServerSession) error
+	processlistProvider                           func() []server.MySQLServerSession
+	eventScheduler                                *EventScheduler
+	accountMu                                     sync.Mutex
+	ddlCoordinatorMu                              sync.Mutex
+	ddlCoordinator                                *tableDDLCoordinator
+	globalReadLock                                globalReadLockGate
+	globalReadLockStateMu                         sync.Mutex
+	globalReadLockOwner                           server.MySQLServerSession
+	globalReadLockHeld                            bool
+	performanceSchemaMu                           sync.RWMutex
+	performanceSchemaMutexOwnerMu                 sync.RWMutex
+	performanceSchemaMutexOwners                  map[string]int64
+	performanceSchemaConsumers                    map[string]performanceSchemaSetupSetting
+	performanceSchemaInstruments                  map[string]performanceSchemaSetupSetting
+	performanceSchemaObjects                      map[performanceSchemaObjectKey]performanceSchemaSetupSetting
+	performanceSchemaLoggers                      map[string]performanceSchemaTelemetryLogger
+	performanceSchemaMeters                       map[string]performanceSchemaTelemetryMeter
+	performanceSchemaActors                       performanceSchemaActorSetting
+	performanceSchemaActorRules                   map[performanceSchemaActorKey]performanceSchemaActorSetting
+	performanceSchemaThreads                      map[string]performanceSchemaThreadSetting
+	performanceSchemaMainThreadSetting            performanceSchemaActorSetting
+	performanceSchemaActorSessions                map[server.MySQLServerSession]performanceSchemaActorSetting
+	performanceSchemaThreadSessions               map[server.MySQLServerSession]performanceSchemaThreadSetting
+	performanceSchemaTransactionHistoryLong       []performanceSchemaTransactionEvent
+	performanceSchemaTransactionHistoryLimit      int
+	performanceSchemaTransactionHistoryLongLimit  int
+	performanceSchemaTransactionHistoryGeneration uint64
+	performanceSchemaTransactionSummaries         map[string]map[string]*transactionSummary
+
 	performanceSchemaWaitSummaryReset                                 []performanceSchemaWaitSummaryResetEvent
 	performanceSchemaWaitSummaryByInstanceReset                       []performanceSchemaWaitSummaryResetEvent
 	performanceSchemaWaitSummaryByInstanceResetKeys                   map[string]struct{}
@@ -587,6 +587,8 @@ func (e *XMySQLExecutor) newStorageIntegratedDMLExecutor() (*StorageIntegratedDM
 		e.tableStorageManager,
 	)
 	dml.SetDataDir(e.getDataDir())
+	dml.owner = e
+	dml.SetVectorIndexManager(e.vectorIndexManager)
 	return dml, nil
 }
 
@@ -784,6 +786,12 @@ func (e *XMySQLExecutor) SetAdditionalManagers(
 	e.indexManager = indexManager
 	e.storageManager = storageManager
 	e.tableStorageManager = tableStorageManager
+	if indexManager != nil {
+		dir := e.getDataDir()
+		indexManager.SetTableFileLoader(func(db, name string) (*metadata.TableMeta, error) {
+			return (&SelectExecutor{}).loadTableMetaFromFrm(dir, db, name)
+		})
+	}
 
 	logger.Debugf(" Additional managers set: IndexManager=%v, StorageManager=%v, TableStorageManager=%v",
 		indexManager != nil, storageManager != nil, tableStorageManager != nil)

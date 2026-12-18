@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"os"
 	"sync"
 )
@@ -73,37 +74,60 @@ func (w *WAL) Checkpoint(lsn uint64) error {
 	return w.Append(WALRecord{LSN: lsn, Type: WALCheckpoint})
 }
 
+// Replay retains the historical valid-prefix contract for diagnostic callers.
 func (w *WAL) Replay(fn func(WALRecord) error) error {
-	data, err := os.ReadFile(w.path)
+	return w.replay(fn, false)
+}
+
+// ReplayStrict rejects a damaged suffix. A derived index cannot prove that
+// missing records were uncommitted, so serving just the prefix is unsafe.
+func (w *WAL) ReplayStrict(fn func(WALRecord) error) error {
+	return w.replay(fn, true)
+}
+
+func (w *WAL) replay(fn func(WALRecord) error, strict bool) error {
+	f, err := os.Open(w.path)
 	if err != nil {
-		return fmt.Errorf("read vector index WAL: %w", err)
+		return err
 	}
-	offset := 0
-	for {
-		if len(data)-offset < walHeaderSize {
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	// Bound the replay to this snapshot and allocate at most one record at a time.
+	end := info.Size()
+	var header [walHeaderSize]byte
+	for offset := int64(0); offset < end; {
+		damaged := func() error {
+			if strict {
+				return fmt.Errorf("invalid vector WAL record at byte %d", offset)
+			}
 			return nil
 		}
-		header := data[offset : offset+walHeaderSize]
-		lsn := binary.LittleEndian.Uint64(header[0:8])
-		recordType := header[8]
-		length := binary.LittleEndian.Uint32(header[9:13])
-		checksum := binary.LittleEndian.Uint32(header[13:17])
-		if length > walMaxPayloadLen {
-			return nil
+		if end-offset < walHeaderSize {
+			return damaged()
 		}
-		end := offset + walHeaderSize + int(length)
-		if end > len(data) {
-			return nil
-		}
-		payload := data[offset+walHeaderSize : end]
-		if checksumPayload(payload, header[0:13]) != checksum {
-			return nil
-		}
-		if err := fn(WALRecord{LSN: lsn, Type: recordType, Payload: append([]byte(nil), payload...)}); err != nil {
+		if _, err = io.ReadFull(f, header[:]); err != nil {
 			return err
 		}
-		offset = end
+		length := binary.LittleEndian.Uint32(header[9:13])
+		if length > walMaxPayloadLen || int64(length) > end-offset-walHeaderSize {
+			return damaged()
+		}
+		payload := make([]byte, length)
+		if _, err = io.ReadFull(f, payload); err != nil {
+			return err
+		}
+		if checksumPayload(payload, header[:13]) != binary.LittleEndian.Uint32(header[13:]) {
+			return damaged()
+		}
+		if err := fn(WALRecord{LSN: binary.LittleEndian.Uint64(header[:8]), Type: header[8], Payload: payload}); err != nil {
+			return err
+		}
+		offset += walHeaderSize + int64(length)
 	}
+	return nil
 }
 
 func (w *WAL) Close() error {

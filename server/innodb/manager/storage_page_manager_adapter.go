@@ -33,19 +33,44 @@ func (a *storagePageManagerAdapter) AllocPage(spaceID uint32) (uint32, error) {
 }
 
 func (a *storagePageManagerAdapter) FreePage(spaceID, pageNo uint32) error {
+	return a.releasePage(spaceID, pageNo, false)
+}
+func (a *storagePageManagerAdapter) FreeBlobPage(spaceID, pageNo uint32) error {
+	return a.releasePage(spaceID, pageNo, true)
+}
+func (a *storagePageManagerAdapter) releasePage(spaceID, pageNo uint32, blob bool) error {
 	if a == nil || a.storageManager == nil {
 		return fmt.Errorf("storage manager is not initialized")
 	}
 	if a.storageManager.bufferPoolMgr == nil {
 		return fmt.Errorf("buffer pool manager is not initialized")
 	}
-	return a.storageManager.bufferPoolMgr.FreePage(spaceID, pageNo)
+	unlock, err := a.storageManager.bufferPoolMgr.lockPageRelease(pageNo)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if blob {
+		sp, err := a.storageManager.spaceMgr.GetSpace(spaceID)
+		if err != nil {
+			return err
+		}
+		if persistent, ok := sp.(interface{ PersistBlobFree(uint32) error }); ok {
+			if err = persistent.PersistBlobFree(pageNo); err != nil {
+				return err
+			}
+		}
+	}
+	return a.storageManager.bufferPoolMgr.freeCheckpointedPage(spaceID, pageNo)
 }
 
 func (a *storagePageManagerAdapter) GetPage(spaceID, pageNo uint32) ([]byte, error) {
 	provider, err := a.provider()
 	if err != nil {
 		return nil, err
+	}
+	if bpm := a.storageManager.GetBufferPoolManager(); bpm != nil {
+		return bpm.readTreeImage(spaceID, pageNo)
 	}
 	return provider.ReadPage(spaceID, pageNo)
 }
@@ -54,6 +79,9 @@ func (a *storagePageManagerAdapter) WritePage(spaceID, pageNo uint32, content []
 	provider, err := a.provider()
 	if err != nil {
 		return err
+	}
+	if a.storageManager.pageRedo != nil {
+		return a.storageManager.WritePageGroup(spaceID, map[uint32][]byte{pageNo: content})
 	}
 	return provider.WritePage(spaceID, pageNo, content)
 }

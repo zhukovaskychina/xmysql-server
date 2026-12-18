@@ -48,7 +48,7 @@ func (e *XMySQLExecutor) executeInformationSchemaInnoDBLocksSelect(query string)
 	rows := make([][]interface{}, 0)
 	trxFilter, hasTrxFilter := informationSchemaUint64Filter(query, "lock_trx_id")
 	seen := make(map[string]struct{})
-	appendLock := func(resourceID string, txID uint64, lockType manager.LockType, lockMode manager.LockMode) {
+	appendLock := func(resourceID string, txID uint64, lockType manager.LockType, lockMode manager.LockMode, index string) {
 		if hasTrxFilter && txID != trxFilter {
 			return
 		}
@@ -69,6 +69,10 @@ func (e *XMySQLExecutor) executeInformationSchemaInnoDBLocksSelect(query string)
 			"LOCK_REC":    nil,
 			"LOCK_DATA":   nil,
 		}
+		if index != "" {
+			values["LOCK_INDEX"] = index
+			values["LOCK_TABLE"] = strings.TrimSuffix(resourceID, "/"+index)
+		}
 		if page, record, ok := parseInnoDBLockResourceID(resourceID); ok {
 			values["LOCK_PAGE"] = int64(page)
 			values["LOCK_REC"] = int64(record)
@@ -80,12 +84,15 @@ func (e *XMySQLExecutor) executeInformationSchemaInnoDBLocksSelect(query string)
 	}
 	if e != nil && e.lockManager != nil {
 		for _, lock := range e.lockManager.LockSnapshots() {
-			appendLock(lock.ResourceID, lock.TransactionID, lock.LockType, lock.Mode)
+			appendLock(lock.ResourceID, lock.TransactionID, lock.LockType, lock.Mode, "")
 		}
 	}
 	for _, edge := range e.performanceSchemaWaitEdges() {
-		for _, txID := range []uint64{edge.WaitingTxID, edge.BlockingTxID} {
-			appendLock(edge.ResourceID, txID, edge.LockType, edge.Mode)
+		appendLock(edge.ResourceID, edge.WaitingTxID, edge.LockType, edge.Mode, edge.IndexName)
+		if edge.IndexName != "" {
+			appendLock(edge.ResourceID, edge.BlockingTxID, edge.BlockingType, edge.BlockingMode, edge.IndexName)
+		} else {
+			appendLock(edge.ResourceID, edge.BlockingTxID, edge.LockType, edge.Mode, "")
 		}
 	}
 	return newInformationSchemaSelectResult("information_schema.innodb_locks", columns, rows)

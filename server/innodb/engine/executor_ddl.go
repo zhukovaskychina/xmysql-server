@@ -57,6 +57,22 @@ func (e *XMySQLExecutor) executeRawAlterCompatibility(ctx *ExecutionContext, que
 	if err := e.checkAlterForeignKeyPrivileges(ctx, currentDB, q); err != nil {
 		return true, err
 	}
+	// LOCK=NONE cannot wait for old metadata leases. Refuse publication
+	// when a reader or writer still owns the old layout.
+	if table, ok := alterTableAccess(q, currentDB); ok && !alterRequiresWriteLock(q) && !sessionHoldsTableLock(ctx.Session, table) && !ddlWriteLockHeld(ctx, table) {
+		l := e.getDDLCoordinator().lockFor(table)
+		if handled, err := e.tryOnlineAddIndex(ctx, q, currentDB, table, l); handled {
+			return true, err
+		}
+		if !l.writeBarrier.TryLock() {
+			return true, fmt.Errorf("metadata busy for %s, retry LOCK=NONE", table)
+		}
+		if !l.readBarrier.TryLock() {
+			l.writeBarrier.Unlock()
+			return true, fmt.Errorf("metadata busy for %s, retry LOCK=NONE", table)
+		}
+		defer l.Unlock()
+	}
 	if table, ok := alterTableAccess(q, currentDB); ok && alterRequiresWriteLock(q) && !sessionHoldsTableLock(ctx.Session, table) {
 		release, err := e.acquireDDLWriteLock(ctx, table, alterUsesSharedLock(q))
 		if err != nil {

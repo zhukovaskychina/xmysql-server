@@ -20,7 +20,8 @@ type EnhancedBTreeManager struct {
 	// 索引实例管理
 	mu             sync.RWMutex                   // 读写锁
 	loadedIndexes  map[uint64]*EnhancedBTreeIndex // 已加载的索引实例
-	indexLoadOrder []uint64                       // 索引加载顺序（用于LRU）
+	soleIndex      atomic.Pointer[EnhancedBTreeIndex]
+	indexLoadOrder []uint64 // 索引加载顺序（用于LRU）
 
 	// 统计信息
 	stats *BTreeManagerStats // 管理器统计
@@ -122,6 +123,7 @@ func (m *EnhancedBTreeManager) CreateIndex(ctx context.Context, metadata *IndexM
 	// 加载索引到内存
 	m.mu.Lock()
 	m.loadedIndexes[metadata.IndexID] = index
+	m.publishSoleIndexLocked()
 	m.indexLoadOrder = append(m.indexLoadOrder, metadata.IndexID)
 	m.mu.Unlock()
 
@@ -139,11 +141,27 @@ func (m *EnhancedBTreeManager) CreateIndex(ctx context.Context, metadata *IndexM
 }
 
 // GetIndex 获取索引实例
+// Single-index adapters have no LRU ordering to maintain. Publish under
+// mu on every registration, replacement and removal.
+func (m *EnhancedBTreeManager) publishSoleIndexLocked() {
+	if len(m.loadedIndexes) == 1 {
+		for _, idx := range m.loadedIndexes {
+			m.soleIndex.Store(idx)
+			return
+		}
+	}
+	m.soleIndex.Store(nil)
+}
+
 func (m *EnhancedBTreeManager) GetIndex(indexID uint64) (BTreeIndex, error) {
 	if atomic.LoadUint32(&m.isShutdown) == 1 {
 		return nil, fmt.Errorf("btree manager is shutdown")
 	}
 
+	if idx := m.soleIndex.Load(); idx != nil && idx.GetIndexID() == indexID {
+		atomic.AddUint64(&m.stats.IndexCacheHits, 1)
+		return idx, nil
+	}
 	// 先检查内存缓存
 	m.mu.RLock()
 	index, exists := m.loadedIndexes[indexID]
@@ -184,7 +202,10 @@ func (m *EnhancedBTreeManager) Insert(ctx context.Context, indexID uint64, key [
 	defer func() {
 		atomic.AddUint64(&m.stats.InsertOperations, 1)
 		// 更新平均插入时间（简化计算）
-		m.stats.AvgInsertTime = (m.stats.AvgInsertTime + time.Since(start)) / 2
+		elapsed := time.Since(start)
+		m.mu.Lock()
+		m.stats.AvgInsertTime = (m.stats.AvgInsertTime + elapsed) / 2
+		m.mu.Unlock()
 	}()
 
 	index, err := m.GetIndex(indexID)
@@ -206,7 +227,10 @@ func (m *EnhancedBTreeManager) Search(ctx context.Context, indexID uint64, key [
 	defer func() {
 		atomic.AddUint64(&m.stats.SearchOperations, 1)
 		// 更新平均搜索时间（简化计算）
-		m.stats.AvgSearchTime = (m.stats.AvgSearchTime + time.Since(start)) / 2
+		elapsed := time.Since(start)
+		m.mu.Lock()
+		m.stats.AvgSearchTime = (m.stats.AvgSearchTime + elapsed) / 2
+		m.mu.Unlock()
 	}()
 
 	index, err := m.GetIndex(indexID)
@@ -228,7 +252,10 @@ func (m *EnhancedBTreeManager) Delete(ctx context.Context, indexID uint64, key [
 	defer func() {
 		atomic.AddUint64(&m.stats.DeleteOperations, 1)
 		// 更新平均删除时间（简化计算）
-		m.stats.AvgDeleteTime = (m.stats.AvgDeleteTime + time.Since(start)) / 2
+		elapsed := time.Since(start)
+		m.mu.Lock()
+		m.stats.AvgDeleteTime = (m.stats.AvgDeleteTime + elapsed) / 2
+		m.mu.Unlock()
 	}()
 
 	index, err := m.GetIndex(indexID)
@@ -296,6 +323,7 @@ func (m *EnhancedBTreeManager) UnloadIndex(indexID uint64) error {
 
 	// 从内存中移除
 	delete(m.loadedIndexes, indexID)
+	m.publishSoleIndexLocked()
 
 	// 更新加载顺序
 	for i, id := range m.indexLoadOrder {
@@ -345,128 +373,6 @@ func (m *EnhancedBTreeManager) AnalyzeIndex(ctx context.Context, indexID uint64)
 	}
 
 	return enhancedIndex.GetStatistics(), nil
-}
-
-// RebuildIndex 重建索引
-func (m *EnhancedBTreeManager) RebuildIndex(ctx context.Context, indexID uint64) error {
-	if atomic.LoadUint32(&m.isShutdown) == 1 {
-		return fmt.Errorf("btree manager is shutdown")
-	}
-
-	metadata, err := m.metadataManager.GetIndexMetadata(indexID)
-	if err != nil {
-		return err
-	}
-
-	if m.storageManager == nil || m.storageManager.GetBufferPoolManager() == nil {
-		return fmt.Errorf("storage manager or buffer pool manager is not initialized")
-	}
-	// Keep the metadata object held by callers of GetIndexMetadata/GetMetadata
-	// live as well as the manager's replacement object. Rebuild swaps the
-	// loaded index, so without this synchronization callers observe stale
-	// state even though the rebuilt index is healthy.
-	var previousMetadata *IndexMetadata
-	m.mu.RLock()
-	if loaded, exists := m.loadedIndexes[indexID]; exists && loaded != nil {
-		previousMetadata = loaded.GetMetadata()
-	}
-	m.mu.RUnlock()
-
-	metadata.IndexState = EnhancedIndexStateBuilding
-	metadata.UpdateTime = time.Now()
-
-	recordsToRebuild := m.collectLoadedIndexRecords(indexID)
-
-	m.mu.Lock()
-	if loaded, exists := m.loadedIndexes[indexID]; exists {
-		if err := loaded.Flush(ctx); err != nil {
-			m.mu.Unlock()
-			metadata.IndexState = EnhancedIndexStateCorrupted
-			return fmt.Errorf("failed to flush index before rebuild: %v", err)
-		}
-		delete(m.loadedIndexes, indexID)
-		m.removeIndexLoadOrderLocked(indexID)
-		metadata.IsLoaded = false
-	}
-	m.mu.Unlock()
-
-	rebuilt := NewEnhancedBTreeIndex(metadata, m.storageManager, m.config)
-	if err := rebuilt.InitializeEmptyIndex(ctx); err != nil {
-		metadata.IndexState = EnhancedIndexStateCorrupted
-		return fmt.Errorf("failed to initialize rebuilt index: %v", err)
-	}
-
-	for _, record := range recordsToRebuild {
-		if record.DeleteMark {
-			continue
-		}
-		if err := rebuilt.Insert(ctx, record.Key, record.Value); err != nil {
-			metadata.IndexState = EnhancedIndexStateCorrupted
-			return fmt.Errorf("failed to rebuild record: %v", err)
-		}
-	}
-
-	if err := rebuilt.UpdateStatistics(ctx); err != nil {
-		metadata.IndexState = EnhancedIndexStateCorrupted
-		return fmt.Errorf("failed to update rebuilt index statistics: %v", err)
-	}
-
-	m.mu.Lock()
-	m.loadedIndexes[indexID] = rebuilt
-	m.indexLoadOrder = append(m.indexLoadOrder, indexID)
-	m.mu.Unlock()
-
-	metadata.IndexState = EnhancedIndexStateActive
-	metadata.IsLoaded = true
-	updatedAt := time.Now()
-	if !updatedAt.After(metadata.UpdateTime) {
-		updatedAt = metadata.UpdateTime.Add(time.Nanosecond)
-	}
-	metadata.UpdateTime = updatedAt
-	if previousMetadata != nil && previousMetadata != metadata {
-		*previousMetadata = *metadata
-	}
-	atomic.StoreUint64(&m.stats.IndexesLoaded, uint64(m.GetLoadedIndexCount()))
-
-	logger.Debugf(" Rebuilt index %d '%s'\n", indexID, metadata.IndexName)
-	return nil
-}
-
-func (m *EnhancedBTreeManager) collectLoadedIndexRecords(indexID uint64) []IndexRecord {
-	m.mu.RLock()
-	index := m.loadedIndexes[indexID]
-	m.mu.RUnlock()
-	if index == nil {
-		return nil
-	}
-
-	index.mu.RLock()
-	defer index.mu.RUnlock()
-
-	seen := make(map[string]struct{})
-	records := make([]IndexRecord, 0)
-	for _, page := range index.pageCache {
-		if page == nil {
-			continue
-		}
-		for _, record := range page.Records {
-			key := string(record.Key)
-			if _, exists := seen[key]; exists {
-				continue
-			}
-			seen[key] = struct{}{}
-			recordCopy := IndexRecord{
-				Key:        append([]byte(nil), record.Key...),
-				Value:      append([]byte(nil), record.Value...),
-				PageNo:     record.PageNo,
-				SlotNo:     record.SlotNo,
-				TxnID:      record.TxnID,
-				DeleteMark: record.DeleteMark,
-			}
-			records = append(records, recordCopy)
-		}
-	}
-	return records
 }
 
 // DropIndex 删除索引
@@ -552,6 +458,7 @@ func (m *EnhancedBTreeManager) loadIndex(ctx context.Context, metadata *IndexMet
 
 	// 加载到内存
 	m.loadedIndexes[metadata.IndexID] = index
+	m.publishSoleIndexLocked()
 	m.indexLoadOrder = append(m.indexLoadOrder, metadata.IndexID)
 
 	// 更新元信息
@@ -622,10 +529,15 @@ func (m *EnhancedBTreeManager) freeIndexPages(ctx context.Context, metadata *Ind
 	}
 
 	index := NewEnhancedBTreeIndex(metadata, m.storageManager, m.config)
-	pages, err := index.GetAllLeafPages(ctx)
-	if err != nil || len(pages) == 0 {
-		pages = []uint32{metadata.RootPageNo}
+	if err := index.LoadFromStorage(ctx); err != nil {
+		return err
 	}
+	inv, err := index.inspect(ctx, false)
+	if err != nil {
+		return err
+	}
+	pages := append(inv.pages, inv.free...)
+	pages = append(pages, inv.shadows...)
 	pages = append(pages, extraPages...)
 
 	seen := map[uint32]struct{}{}
@@ -759,9 +671,9 @@ func (m *EnhancedBTreeManager) cacheCleanupTask() {
 
 // updateStatistics 更新统计信息
 func (m *EnhancedBTreeManager) updateStatistics() {
-	m.mu.RLock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	loadedCount := uint64(len(m.loadedIndexes))
-	m.mu.RUnlock()
 
 	atomic.StoreUint64(&m.stats.IndexesLoaded, loadedCount)
 	m.stats.LastUpdate = time.Now()
@@ -797,7 +709,20 @@ func (m *EnhancedBTreeManager) cleanupUnusedIndexes() {
 
 // GetStats 获取管理器统计信息
 func (m *EnhancedBTreeManager) GetStats() *BTreeManagerStats {
-	return m.stats
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return &BTreeManagerStats{
+		IndexesLoaded:    atomic.LoadUint64(&m.stats.IndexesLoaded),
+		IndexLoadCount:   atomic.LoadUint64(&m.stats.IndexLoadCount),
+		IndexUnloadCount: atomic.LoadUint64(&m.stats.IndexUnloadCount),
+		IndexCacheHits:   atomic.LoadUint64(&m.stats.IndexCacheHits),
+		IndexCacheMisses: atomic.LoadUint64(&m.stats.IndexCacheMisses),
+		SearchOperations: atomic.LoadUint64(&m.stats.SearchOperations),
+		InsertOperations: atomic.LoadUint64(&m.stats.InsertOperations),
+		DeleteOperations: atomic.LoadUint64(&m.stats.DeleteOperations),
+		RangeOperations:  atomic.LoadUint64(&m.stats.RangeOperations),
+		AvgSearchTime:    m.stats.AvgSearchTime, AvgInsertTime: m.stats.AvgInsertTime, AvgDeleteTime: m.stats.AvgDeleteTime, LastUpdate: m.stats.LastUpdate,
+	}
 }
 
 // GetIndexCacheStats 返回索引缓存命中/未命中计数的原子快照。

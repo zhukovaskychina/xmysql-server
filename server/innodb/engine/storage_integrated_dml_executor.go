@@ -2,9 +2,7 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,6 +19,8 @@ import (
 // 与实际的B+树存储引擎和索引管理器完全集成
 // 注意：此执行器是DML操作协调器，不是火山模型的Operator
 type StorageIntegratedDMLExecutor struct {
+	owner            *XMySQLExecutor
+	statementUndoLSN uint64
 	// 核心管理器组件
 	optimizerManager  *manager.OptimizerManager
 	bufferPoolManager *manager.OptimizedBufferPoolManager
@@ -57,9 +57,9 @@ type StorageIntegratedDMLExecutor struct {
 	stats *DMLExecutorStats
 
 	vectorIndexManager *VectorIndexManager
-	blobManager         *blob.BlobManager
-	blobSegmentID       uint32
-	blobSpaceID         uint32
+	blobManager        *blob.BlobManager
+	blobSegmentID      uint32
+	blobSpaceID        uint32
 
 	transactionChangeRecorder   func([]transactionDMLChange)
 	beforeTriggerObserver       func(string, string, string, int64, error)
@@ -71,6 +71,8 @@ type StorageIntegratedDMLExecutor struct {
 }
 
 type transactionDMLChange struct {
+	physical      bool
+	undoLSN       uint64
 	tableName     string
 	kind          string
 	rowID         uint64
@@ -461,7 +463,13 @@ func (dml *StorageIntegratedDMLExecutor) ExecuteInsert(ctx context.Context, stmt
 	}
 
 	duplicateRowsByInsert := make(map[int][]*RowUpdateInfo)
-	if dml.uniqueChecks {
+	needsExistingRows := dml.ignoreMode || strings.EqualFold(stmt.Action, sqlparser.ReplaceStr) || len(stmt.OnDup) > 0
+	if !needsExistingRows {
+		if err := dml.reserveInsertIDs(insertRows, tableMeta); err != nil {
+			return nil, err
+		}
+	}
+	if dml.uniqueChecks && needsExistingRows {
 		duplicateRowsByInsert, err = dml.findDuplicateRowsByInsert(ctx, insertRows, tableMeta, tableStorageInfo, tableBtreeManager)
 		if err != nil {
 			return nil, err
@@ -850,7 +858,46 @@ func (dml *StorageIntegratedDMLExecutor) ExecuteUpdate(ctx context.Context, stmt
 	txnID := extractTransactionIDFromStorageCtx(txn)
 
 	// 7. 查找需要更新的行
-	rowsToUpdate, err := dml.findRowsToUpdateInStorage(ctx, txn, whereConditions, tableMeta, tableStorageInfo, tableBtreeManager)
+	// Ordinary reservations permit only a private probe. A validated
+	// same-row X handoff can also stage the next local replacement.
+	var rowsToUpdate []*RowUpdateInfo
+	var probeErr error
+	prepared := false
+	probe := func() {
+		rowsToUpdate, probeErr = dml.scanRowsForTableConditions(ctx, dml.schemaName, dml.tableName, whereConditions, tableMeta, tableStorageInfo, tableBtreeManager, stmt.Where)
+		prepared = true
+	}
+	lockCtx := ctx
+	if _, ok := tableBtreeManager.(*manager.EnhancedBTreeAdapter); ok &&
+		canReplaceClustered(tableMeta) && ctx.Value(replicationStorageTransactionContextKey) == nil {
+		ctx = dml.pointCommitContext(ctx, txn, stmt, tableMeta, updateExprs)
+		// Defer the extra key check until an actual handoff. A conservative
+		// scan span alone is insufficient to authorize speculative reads.
+		lockCtx = manager.WithPointPreparation(ctx, func() {
+			keys := primaryProbe(tableMeta, stmt.Where)
+			if len(keys) != 1 {
+				return
+			}
+			for key := range keys {
+				if primaryPoint(tableMeta, key) == scanSpan(tableMeta, stmt.Where) {
+					probe()
+				}
+			}
+		})
+	}
+	lease, err := dml.guardScan(lockCtx, txn, resolvedSchema+"."+dml.tableName, tableMeta, stmt.Where, true)
+	if err != nil {
+		_ = dml.rollbackStorageTransaction(ctx, txn)
+		return nil, err
+	}
+	defer lease.release()
+	if !prepared {
+		probe()
+	}
+	err = probeErr
+	if err == nil {
+		err = dml.guardMatched(ctx, txn, lease, tableMeta, rowsToUpdate, true)
+	}
 	if err != nil {
 		dml.rollbackStorageTransaction(ctx, txn)
 		return nil, fmt.Errorf("查找待更新行失败: %v", err)
@@ -1029,7 +1076,16 @@ func (dml *StorageIntegratedDMLExecutor) ExecuteDelete(ctx context.Context, stmt
 	txnID := extractTransactionIDFromStorageCtx(txn)
 
 	// 7. 查找需要删除的行
-	rowsToDelete, err := dml.findRowsToDeleteInStorage(ctx, txn, whereConditions, tableMeta, tableStorageInfo, tableBtreeManager)
+	lease, err := dml.guardScan(ctx, txn, resolvedSchema+"."+dml.tableName, tableMeta, stmt.Where, true)
+	if err != nil {
+		_ = dml.rollbackStorageTransaction(ctx, txn)
+		return nil, err
+	}
+	defer lease.release()
+	rowsToDelete, err := dml.scanRowsForTableConditions(ctx, dml.schemaName, dml.tableName, whereConditions, tableMeta, tableStorageInfo, tableBtreeManager, stmt.Where)
+	if err == nil {
+		err = dml.guardMatched(ctx, txn, lease, tableMeta, rowsToDelete, true)
+	}
 	if err != nil {
 		dml.rollbackStorageTransaction(ctx, txn)
 		return nil, fmt.Errorf("查找待删除行失败: %v", err)
@@ -1305,12 +1361,18 @@ func (dml *StorageIntegratedDMLExecutor) insertRowToStorage(
 		return 0, fmt.Errorf("生成主键失败: %v", err)
 	}
 
+	if err = dml.guardWrite(ctx, txn, tableStorageInfo, tableMeta, primaryKey, row.ColumnValues, nil, nil); err != nil {
+		return 0, err
+	}
 	// 2. 序列化行数据
 	serializedRow, err := dml.serializeRowDataWithOverflow(row, tableMeta, tableStorageInfo.SpaceID)
 	if err != nil {
 		return 0, fmt.Errorf("序列化行数据失败: %v", err)
 	}
 
+	if serializedRow, err = dml.logRow(ctx, txn, btreeManager, tableStorageInfo, primaryKey, serializedRow); err != nil {
+		return 0, err
+	}
 	// 3. 插入到B+树存储引擎
 	err = btreeManager.Insert(ctx, primaryKey, serializedRow)
 	if err != nil {
@@ -1430,12 +1492,6 @@ func (dml *StorageIntegratedDMLExecutor) updateRowInStorage(
 		return err
 	}
 
-	// 3. 序列化更新后的行数据
-	serializedRow, err := dml.serializeRowDataWithOverflow(updatedRowData, tableMeta, tableStorageInfo.SpaceID)
-	if err != nil {
-		return fmt.Errorf("序列化更新后的行数据失败: %v", err)
-	}
-
 	// 4. 在B+树中替换记录；主键变化时必须移动聚簇键
 	newPrimaryKey := primaryKey
 	if len(effectivePrimaryKeyColumns(tableMeta)) > 0 {
@@ -1444,7 +1500,41 @@ func (dml *StorageIntegratedDMLExecutor) updateRowInStorage(
 			return fmt.Errorf("生成新记录聚簇键失败: %v", err)
 		}
 	}
-	if err := btreeManager.Delete(ctx, primaryKey); err != nil {
+	if err = dml.guardWrite(ctx, txn, tableStorageInfo, tableMeta, primaryKey, rowInfo.OldValues, primaryKey, nil); err != nil {
+		return err
+	}
+	if err = dml.guardWrite(ctx, txn, tableStorageInfo, tableMeta, newPrimaryKey, updatedRowData.ColumnValues, primaryKey, rowInfo.OldValues); err != nil {
+		return err
+	}
+	serializedRow, err := dml.serializeRowDataWithOverflow(updatedRowData, tableMeta, tableStorageInfo.SpaceID)
+	if err != nil {
+		return fmt.Errorf("序列化更新后的行数据失败: %w", err)
+	}
+	// A stable clustered key can publish one WAL image and one version link.
+	// Partition moves, secondary maintenance and overflow retirement still
+	// need their separate delete/insert recovery actions.
+	if a, ok := btreeManager.(*manager.EnhancedBTreeAdapter); ok && dml.txManager != nil && canReplaceClustered(tableMeta) && samePrimaryKey(rowInfo.OldValues, updatedRowData.ColumnValues, tableMeta) {
+		if t, ok := txn.(*StorageTransactionContext); ok && t.RealTransaction != nil {
+			table := dml.transactionTableName()
+			if tableStorageInfo.SchemaName != "" && tableStorageInfo.TableName != "" {
+				table = tableStorageInfo.SchemaName + "." + tableStorageInfo.TableName
+			}
+			// Statement rollback must also compensate an undo entry whose
+			// subsequent physical replacement failed.
+			if t.clusteredTables == nil {
+				t.clusteredTables = make(map[string]bool)
+			}
+			t.clusteredTables[strings.ToLower(table)] = true
+			if err = dml.txManager.ReplaceClustered(ctx, t.RealTransaction, table, a, primaryKey, serializedRow, stampClusteredRow); err != nil {
+				return err
+			}
+			return applyAfterTriggers(dml.dataDir, dml.schemaName, dml.tableName, "update", updatedRowData.ColumnValues, rowInfo.OldValues, dml.afterTriggerExecutor, dml.afterTriggerAtomicBegin)
+		}
+	}
+	if _, err = dml.logRow(ctx, txn, btreeManager, tableStorageInfo, primaryKey, nil); err != nil {
+		return err
+	}
+	if err := btreeManager.Delete(manager.WithDeleteOwner(ctx, dml.undoOwner(txn)), primaryKey); err != nil {
 		if fallbackKey, ok := dml.singlePrimaryKeyRowIDFallback(rowInfo, tableMeta); ok {
 			if fallbackErr := btreeManager.Delete(ctx, fallbackKey); fallbackErr == nil {
 				primaryKey = fallbackKey
@@ -1458,6 +1548,9 @@ func (dml *StorageIntegratedDMLExecutor) updateRowInStorage(
 	serializedOldRow, err := dml.serializeRowData(existingRowData, tableMeta)
 	if err != nil {
 		return fmt.Errorf("序列化旧记录失败: %v", err)
+	}
+	if serializedRow, err = dml.logRow(ctx, txn, btreeManager, tableStorageInfo, newPrimaryKey, serializedRow); err != nil {
+		return err
 	}
 	err = btreeManager.Insert(ctx, newPrimaryKey, serializedRow)
 	if err != nil {
@@ -1521,7 +1614,13 @@ func (dml *StorageIntegratedDMLExecutor) deleteRowFromStorage(
 	if err != nil {
 		return fmt.Errorf("生成待删除记录聚簇键失败: %v", err)
 	}
-	err = btreeManager.Delete(ctx, primaryKey)
+	if err = dml.guardWrite(ctx, txn, tableStorageInfo, tableMeta, primaryKey, rowInfo.OldValues, primaryKey, nil); err != nil {
+		return err
+	}
+	if _, err = dml.logRow(ctx, txn, btreeManager, tableStorageInfo, primaryKey, nil); err != nil {
+		return err
+	}
+	err = btreeManager.Delete(manager.WithDeleteOwner(ctx, dml.undoOwner(txn)), primaryKey)
 	if err != nil {
 		if fallbackKey, ok := dml.singlePrimaryKeyRowIDFallback(rowInfo, tableMeta); ok {
 			if fallbackErr := btreeManager.Delete(ctx, fallbackKey); fallbackErr == nil {
@@ -1631,24 +1730,7 @@ func (dml *StorageIntegratedDMLExecutor) persistTableRootPage(tableInfo *manager
 		return nil
 	}
 	path := filepath.Join(dml.dataDir, dml.schemaName, dml.tableName+".frm")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("read table metadata: %w", err)
-	}
-	var definition map[string]interface{}
-	if err := json.Unmarshal(raw, &definition); err != nil {
-		return fmt.Errorf("decode table metadata: %w", err)
-	}
-	definition["storage_root_page"] = tableInfo.RootPageNo
-	definition["storage_space_id"] = tableInfo.SpaceID
-	encoded, err := json.MarshalIndent(definition, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode table metadata: %w", err)
-	}
-	if err := os.WriteFile(path, encoded, 0644); err != nil {
-		return fmt.Errorf("persist table metadata: %w", err)
-	}
-	return nil
+	return persistClusteredIdentity(path, tableInfo, false)
 }
 
 // updateIndexesForUpdate 为UPDATE操作更新相关索引
@@ -1705,13 +1787,13 @@ func (dml *StorageIntegratedDMLExecutor) updateIndexesForUpdate(
 		// 调用IndexManager的标准方法同步所有二级索引
 		logger.Debugf("  📝 调用IndexManager.SyncSecondaryIndexesOnUpdate，tableID=%d, rowID=%d",
 			tableStorageInfo.SpaceID, rowInfo.RowId)
-		if err := dml.indexManager.SyncSecondaryIndexesOnUpdateWithPrimaryKeyAndUniqueChecks(
+		if err := dml.indexManager.UpdateSecondaryForTx(
 			dml.secondaryIndexTableID(tableMeta),
 			oldRowData,
 			newRowData,
 			oldPrimaryKeyBytes,
 			newPrimaryKeyBytes,
-			dml.uniqueChecks,
+			dml.uniqueChecks, dml.undoOwner(txn),
 		); err != nil {
 			return fmt.Errorf("同步二级索引失败: %v", err)
 		}
@@ -1749,10 +1831,10 @@ func (dml *StorageIntegratedDMLExecutor) updateIndexesForDelete(
 		// 调用IndexManager的标准方法同步所有二级索引
 		logger.Debugf("  📝 调用IndexManager.SyncSecondaryIndexesOnDelete，tableID=%d, rowID=%d",
 			tableStorageInfo.SpaceID, rowInfo.RowId)
-		if err := dml.indexManager.SyncSecondaryIndexesOnDelete(
+		if err := dml.indexManager.DeleteSecondaryForTx(
 			dml.secondaryIndexTableID(tableMeta),
 			rowData,
-			primaryKeyBytes,
+			primaryKeyBytes, dml.undoOwner(txn),
 		); err != nil {
 			return fmt.Errorf("同步二级索引失败: %v", err)
 		}

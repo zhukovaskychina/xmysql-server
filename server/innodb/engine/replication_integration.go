@@ -91,8 +91,11 @@ func (e *XMySQLExecutor) commitReplicationStorageTransaction(session server.MySQ
 	// contains the row images/statements needed to republish after a crash.
 	// The later post-commit barrier records the committed boundary; this
 	// pre-commit sync makes the input for that recovery decision durable first.
-	if err := e.syncTransactionJournal(session); err != nil {
-		return fmt.Errorf("sync replication transaction journal before storage commit: %w", err)
+	shared.BeforeRealCommit = func() error {
+		if err := e.syncTransactionJournal(session); err != nil {
+			return fmt.Errorf("sync replication transaction journal before storage commit: %w", err)
+		}
+		return nil
 	}
 	postCommitBarrierCompleted := false
 	shared.AfterRealCommit = func(_ *StorageTransactionContext) error {
@@ -150,6 +153,7 @@ func (e *XMySQLExecutor) rollbackReplicationStorageTransaction(session server.My
 	}
 	rollbackContext := transactionContextForSession(context.Background(), session)
 	rollbackContext = context.WithValue(rollbackContext, replicationStorageTransactionContextKey, nil)
+	rollbackContext = context.WithValue(rollbackContext, storageTransactionForceCommitContextKey, true)
 	if err := dml.rollbackStorageTransaction(rollbackContext, shared); err != nil {
 		return err
 	}
@@ -177,8 +181,11 @@ func (e *XMySQLExecutor) commitClientStorageTransaction(session server.MySQLServ
 	// storage changes authoritative. If the process dies between the physical
 	// commit and the replication append, recovery must still have the complete
 	// row/statement journal available for idempotent republishing.
-	if err := e.syncTransactionJournal(session); err != nil {
-		return fmt.Errorf("sync client transaction journal before storage commit: %w", err)
+	shared.BeforeRealCommit = func() error {
+		if err := e.syncTransactionJournal(session); err != nil {
+			return fmt.Errorf("sync client transaction journal before storage commit: %w", err)
+		}
+		return nil
 	}
 	postCommitBarrierCompleted := false
 	commitIdentity := strings.TrimSpace(fmt.Sprint(session.GetParamByName("xa_xid")))
@@ -195,6 +202,20 @@ func (e *XMySQLExecutor) commitClientStorageTransaction(session server.MySQLServ
 		if state == nil || len(state.Changes) == 0 || strings.TrimSpace(state.CommitKey) == "" {
 			postCommitBarrierCompleted = true
 			return nil
+		}
+		// An ordinary physical UPDATE has no replication input to publish.
+		// Keep a commit marker if an earlier statement opened a real journal,
+		// even if a subsequent savepoint removed that change from the list.
+		if e.physicalUpdateJournalSufficient(session, state.Changes) {
+			path := transactionJournalPath(e.getDataDir(), e.transactionJournalID(session))
+			shard := journalShardFor(path)
+			shard.Lock()
+			open := shard.files[path] != nil
+			shard.Unlock()
+			if !open {
+				postCommitBarrierCompleted = true
+				return nil
+			}
 		}
 		if err := e.persistTransactionCommitRecord(e.transactionJournalID(session), commitIdentity, state.Statements); err != nil {
 			return err

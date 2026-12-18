@@ -193,15 +193,18 @@ func (se *SelectExecutor) loadJoinTableSource(ctx context.Context, expr *sqlpars
 		return nil, fmt.Errorf("missing B+Tree manager for JOIN table %s", tableName.Name.String())
 	}
 	scanner := NewClusteredIndexScanner(btreeManager, meta)
-	rowData, err := scanner.Scan(ctx, nil)
+	var rowData []*InsertRowData
+	err = scanWithUndoCheck(ctx, tableSchema, tableName.Name.String(), func(_ bool) error {
+		rows, scanErr := scanner.Scan(ctx, nil)
+		if scanErr != nil {
+			return scanErr
+		}
+		rowData, scanErr = se.visibleRows(ctx, tableSchema, tableName.Name.String(), rows, meta)
+		return scanErr
+	})
 	if err != nil {
 		return nil, err
 	}
-	// JOIN reads use a separate materialization path from ordinary SELECTs.
-	// Apply the same transaction visibility fence before rows are qualified
-	// and joined, otherwise a REPEATABLE READ session can observe later
-	// committed rows through JOIN even though a single-table scan hides them.
-	rowData = applyPendingClientTransactionVisibility(ctx, tableSchema, tableName.Name.String(), rowData, meta)
 	se.rowsExamined += scanner.RowsExamined()
 	source := &joinTableSource{tableName: tableName.Name.String(), alias: alias, meta: meta}
 	if se.joinOrderTypes == nil {

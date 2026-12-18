@@ -14,6 +14,7 @@ import (
 const maxInlineRecordBytes = 8126
 
 type pageManagerBlobStore struct {
+	storage     *manager.StorageManager
 	pageManager basic.PageManager
 }
 
@@ -23,6 +24,10 @@ func (s pageManagerBlobStore) ReadPage(spaceID, pageNo uint32) ([]byte, error) {
 
 func (s pageManagerBlobStore) WritePage(spaceID, pageNo uint32, data []byte) error {
 	return s.pageManager.WritePage(spaceID, pageNo, data)
+}
+
+func (s pageManagerBlobStore) WritePageGroup(spaceID uint32, images map[uint32][]byte) error {
+	return s.storage.WritePageGroup(spaceID, images)
 }
 
 // spacePageAllocator allocates blob pages from the tablespace itself, so the
@@ -37,6 +42,9 @@ func (a spacePageAllocator) AllocatePage(uint32) (uint32, error) {
 }
 
 func (a spacePageAllocator) FreePage(_ uint32, pageNo uint32) error {
+	if pm, ok := a.pageManager.(interface{ FreeBlobPage(uint32, uint32) error }); ok {
+		return pm.FreeBlobPage(a.spaceID, pageNo)
+	}
 	return a.pageManager.FreePage(a.spaceID, pageNo)
 }
 
@@ -157,7 +165,7 @@ func (dml *StorageIntegratedDMLExecutor) ensureBlobWriter(spaceID uint32) error 
 	}
 	dml.blobManager = blob.NewBlobManager(
 		spacePageAllocator{pageManager: pageManager, spaceID: spaceID},
-		pageManagerBlobStore{pageManager: pageManager},
+		pageManagerBlobStore{pageManager: pageManager, storage: dml.storageManager},
 	)
 	dml.blobSegmentID = 0
 	dml.blobSpaceID = spaceID

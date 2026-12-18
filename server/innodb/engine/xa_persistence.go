@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/zhukovaskychina/xmysql-server/server/innodb/manager"
 	"github.com/zhukovaskychina/xmysql-server/server/replication"
 )
 
@@ -22,11 +23,15 @@ type durableXAIdentifier struct {
 }
 
 type durablePreparedXAManifest struct {
-	Version    int                        `json:"version"`
-	XID        durableXAIdentifier        `json:"xid"`
-	JournalID  string                     `json:"journal_id"`
-	Changes    []durableTransactionChange `json:"changes,omitempty"`
-	Statements []replication.Statement    `json:"statements,omitempty"`
+	LockOnly     bool                       `json:"lock_only,omitempty"`
+	Ranges       []manager.XAKeyRange       `json:"key_ranges,omitempty"`
+	RollbackOnly bool                       `json:"rollback_only,omitempty"`
+	StorageID    int64                      `json:"storage_id,omitempty"`
+	Version      int                        `json:"version"`
+	XID          durableXAIdentifier        `json:"xid"`
+	JournalID    string                     `json:"journal_id"`
+	Changes      []durableTransactionChange `json:"changes,omitempty"`
+	Statements   []replication.Statement    `json:"statements,omitempty"`
 }
 
 type durableXASavepoint struct {
@@ -35,6 +40,9 @@ type durableXASavepoint struct {
 }
 
 type durableSuspendedXAManifest struct {
+	LockOnly       bool                       `json:"lock_only,omitempty"`
+	Ranges         []manager.XAKeyRange       `json:"key_ranges,omitempty"`
+	StorageID      int64                      `json:"storage_id,omitempty"`
 	Version        int                        `json:"version"`
 	XID            durableXAIdentifier        `json:"xid"`
 	JournalID      string                     `json:"journal_id"`
@@ -75,6 +83,7 @@ func transactionChangesFromDurable(changes []durableTransactionChange) []transac
 	result := make([]transactionDMLChange, 0, len(changes))
 	for _, change := range changes {
 		result = append(result, transactionDMLChange{
+			physical: change.ClusteredUndo, undoLSN: change.UndoLSN,
 			tableName:     change.TableName,
 			kind:          change.Kind,
 			rowID:         change.RowID,
@@ -102,6 +111,9 @@ func (e *XMySQLExecutor) persistPreparedXAManifest(prepared *xaPreparedTransacti
 		return fmt.Errorf("sync XA transaction journal: %w", err)
 	}
 	manifest := durablePreparedXAManifest{
+		LockOnly:   prepared.storageID != 0 && !e.txManager.GetUndoLogManager().HasClusteredUndo(prepared.storageID),
+		Ranges:     e.txManager.XARanges(prepared.storageID),
+		StorageID:  prepared.storageID,
 		Version:    preparedXAManifestVersion,
 		XID:        durableXAIdentifierFrom(prepared.xid),
 		JournalID:  prepared.journalID,
@@ -116,6 +128,32 @@ func (e *XMySQLExecutor) persistPreparedXAManifest(prepared *xaPreparedTransacti
 	if err := writeMetadataFileAtomic(prepared.manifestPath, raw); err != nil {
 		return fmt.Errorf("write prepared XA manifest: %w", err)
 	}
+	return nil
+}
+
+// Publish the decision before the first compensation. A crash after the
+// last CLR must never turn a rolled-back branch into a committable one.
+func recordXARollback(p *xaPreparedTransaction) error {
+	raw, err := os.ReadFile(p.manifestPath)
+	if err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return fmt.Errorf("empty XA manifest")
+	}
+	fields["rollback_only"] = json.RawMessage("true")
+	raw, err = json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	if err = writeMetadataFileAtomic(p.manifestPath, raw); err != nil {
+		return err
+	}
+	p.rollbackOnly = true
 	return nil
 }
 
@@ -170,6 +208,10 @@ func (e *XMySQLExecutor) loadPreparedXATransactions() error {
 			return fmt.Errorf("prepared XA manifest %s has an empty gtrid", path)
 		}
 		prepared := &xaPreparedTransaction{
+			lockOnly:          manifest.LockOnly,
+			ranges:            manifest.Ranges,
+			rollbackOnly:      manifest.RollbackOnly,
+			storageID:         manifest.StorageID,
 			xid:               xid,
 			changes:           transactionChangesFromDurable(manifest.Changes),
 			statements:        append([]replication.Statement(nil), manifest.Statements...),
@@ -211,6 +253,9 @@ func (e *XMySQLExecutor) persistSuspendedXAManifest(suspended *xaSuspendedTransa
 		savepoints = append(savepoints, durableXASavepoint{Name: point.name, Offset: point.offset})
 	}
 	manifest := durableSuspendedXAManifest{
+		LockOnly:       suspended.storageID != 0 && !e.txManager.GetUndoLogManager().HasClusteredUndo(suspended.storageID),
+		Ranges:         e.txManager.XARanges(suspended.storageID),
+		StorageID:      suspended.storageID,
 		Version:        suspendedXAManifestVersion,
 		XID:            durableXAIdentifierFrom(suspended.xid),
 		JournalID:      suspended.journalID,
@@ -282,7 +327,9 @@ func (e *XMySQLExecutor) loadSuspendedXATransactions() error {
 		for _, point := range manifest.Savepoints {
 			state.Savepoints = append(state.Savepoints, sessionSavepoint{name: point.Name, offset: point.Offset})
 		}
-		suspended := &xaSuspendedTransaction{xid: xid, state: state, journalID: manifest.JournalID}
+		suspended := &xaSuspendedTransaction{
+			lockOnly: manifest.LockOnly,
+			ranges:   manifest.Ranges, storageID: manifest.StorageID, xid: xid, state: state, journalID: manifest.JournalID}
 		if previous := loaded[xid.key()]; previous != nil {
 			return fmt.Errorf("duplicate suspended XA XID %s", xid.key())
 		}

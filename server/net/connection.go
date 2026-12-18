@@ -384,14 +384,14 @@ func (t *MysqlTCPConn) send(pkg interface{}) (int, error) {
 	if buffers, ok := pkg.([][]byte); ok {
 		startedAt := time.Now()
 		netBuf := net.Buffers(buffers)
-		if length, err := netBuf.WriteTo(t.conn); err == nil {
-			atomic.AddUint32(&t.writeBytes, (uint32)(length))
+		written, writeErr := netBuf.WriteTo(t.conn)
+		if writeErr == nil {
+			atomic.AddUint32(&t.writeBytes, uint32(written))
 			atomic.AddUint32(&t.writePkgNum, (uint32)(len(buffers)))
-			observabilitymetrics.DefaultRuntimeRecorder().RecordSocketWrite(int64(t.id), length, time.Since(startedAt))
+			observabilitymetrics.DefaultRuntimeRecorder().RecordSocketWrite(int64(t.id), written, time.Since(startedAt))
 		}
-		log.Debug("localAddr: %s, remoteAddr:%s, now:%s, length:%d, err:%s",
-			t.conn.LocalAddr(), t.conn.RemoteAddr(), currentTime, length, err)
-		return int(length), jerrors.Trace(err)
+		logger.Debugf("socket write local=%s remote=%s bytes=%d err=%v", t.local, t.peer, written, writeErr)
+		return int(written), jerrors.Trace(writeErr)
 	}
 
 	if p, ok = pkg.([]byte); ok {
@@ -401,8 +401,7 @@ func (t *MysqlTCPConn) send(pkg interface{}) (int, error) {
 			atomic.AddUint32(&t.writePkgNum, 1)
 			observabilitymetrics.DefaultRuntimeRecorder().RecordSocketWrite(int64(t.id), int64(len(p)), time.Since(startedAt))
 		}
-		log.Debug("localAddr: %s, remoteAddr:%s, now:%s, length:%d, err:%s",
-			t.conn.LocalAddr(), t.conn.RemoteAddr(), currentTime, length, err)
+		logger.Debugf("socket write local=%s remote=%s bytes=%d err=%v", t.local, t.peer, length, err)
 		return length, jerrors.Trace(err)
 	}
 	return 0, jerrors.Errorf("illegal @pkg{%#v} type", pkg)

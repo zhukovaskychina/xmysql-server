@@ -25,6 +25,12 @@ type SystemVariable struct {
 	Description  string              // 描述
 }
 
+// NormalizeGlobalValue also validates PERSIST_ONLY assignments, which do
+// not go through SetVariable until the next server startup.
+func (v *SystemVariable) NormalizeGlobalValue(value any) (any, error) {
+	return normalizeFlushVariable(v.Name, value)
+}
+
 // SystemVariablesManager 系统变量管理器
 type SystemVariablesManager struct {
 	mu             sync.RWMutex
@@ -74,6 +80,7 @@ func (mgr *SystemVariablesManager) initializeDefaultVariables() {
 		{Name: "net_read_timeout", DefaultValue: int64(30), Scope: BothScope, ReadOnly: false, Description: "Net read timeout"},
 		{Name: "net_write_timeout", DefaultValue: int64(60), Scope: BothScope, ReadOnly: false, Description: "Net write timeout"},
 		{Name: "wait_timeout", DefaultValue: int64(28800), Scope: BothScope, ReadOnly: false, Description: "Wait timeout"},
+		{Name: "xmysql_next_key_locking", DefaultValue: int64(0), Scope: SessionScope, ReadOnly: false, Description: "Extend locking reads and DML to physical integer index gaps"},
 		{Name: "innodb_lock_wait_timeout", DefaultValue: int64(50), Scope: BothScope, ReadOnly: false, Description: "InnoDB row lock wait timeout in seconds"},
 		{Name: "vector_index_build_mem", DefaultValue: int64(4 * 1024 * 1024 * 1024), Scope: GlobalScope, ReadOnly: false, Description: "Memory budget for building a vector index in bytes"},
 		{Name: "vector_ef_search", DefaultValue: int64(40), Scope: BothScope, ReadOnly: false, Description: "HNSW efSearch breadth for vector index scans"},
@@ -162,6 +169,13 @@ func (mgr *SystemVariablesManager) initializeDefaultVariables() {
 		{Name: "performance_schema_events_transactions_history_long_size", DefaultValue: int64(10000), Scope: GlobalScope, ReadOnly: false, Description: "Global transaction history size"},
 
 		// InnoDB相关
+		{Name: "innodb_page_cleaners", DefaultValue: int64(defaultCleanerWorkers), Scope: GlobalScope, Description: "Concurrent buffer pool page cleaner workers"},
+		{Name: "innodb_adaptive_flushing", DefaultValue: "ON", Scope: GlobalScope, Description: "Adjust background page flushing to buffer and physical redo pressure"},
+		{Name: "innodb_io_capacity", DefaultValue: int64(200), Scope: GlobalScope, Description: "Normal background page writes per second"},
+		{Name: "innodb_io_capacity_max", DefaultValue: int64(MAX_FLUSH_PAGES_PER_SEC), Scope: GlobalScope, Description: "Peak background page writes per second"},
+		{Name: "innodb_max_dirty_pages_pct", DefaultValue: int64(75), Scope: GlobalScope, Description: "Dirty percentage for peak flushing"},
+		{Name: "innodb_max_dirty_pages_pct_lwm", DefaultValue: int64(10), Scope: GlobalScope, Description: "Dirty percentage to start adaptive flushing"},
+		{Name: "innodb_adaptive_flushing_lwm", DefaultValue: int64(10), Scope: GlobalScope, Description: "Live physical redo percentage to start adaptive flushing"},
 		{Name: "innodb_version", DefaultValue: "8.0.32", Scope: GlobalScope, ReadOnly: true, Description: "InnoDB version"},
 		{Name: "innodb_buffer_pool_size", DefaultValue: int64(134217728), Scope: GlobalScope, ReadOnly: true, Description: "InnoDB buffer pool size"},
 		{Name: "innodb_page_size", DefaultValue: int64(16384), Scope: GlobalScope, ReadOnly: true, Description: "InnoDB page size"},
@@ -302,7 +316,11 @@ func (mgr *SystemVariablesManager) SetVariable(sessionID, varName string, value 
 		if varDef.Scope == SessionScope {
 			return fmt.Errorf("variable '%s' is not a global variable", varName)
 		}
-		mgr.globalVars[varName] = value
+		normalized, err := varDef.NormalizeGlobalValue(value)
+		if err != nil {
+			return err
+		}
+		mgr.globalVars[varName] = normalized
 		mgr.globalSources[varName] = "GLOBAL"
 		logger.Debugf(" 设置全局变量 %s = %v", varName, value)
 
@@ -339,7 +357,11 @@ func (mgr *SystemVariablesManager) SetStartupVariable(varName string, value inte
 	if varDef.Scope == SessionScope {
 		return fmt.Errorf("variable '%s' is not a global variable", varName)
 	}
-	mgr.globalVars[varName] = value
+	normalized, err := varDef.NormalizeGlobalValue(value)
+	if err != nil {
+		return err
+	}
+	mgr.globalVars[varName] = normalized
 	mgr.globalSources[varName] = "COMPILED"
 	return nil
 }

@@ -29,6 +29,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Instructions for creating new types: If a type
@@ -43,13 +44,26 @@ import (
 // a set of types, define the function as iTypeName.
 // This will help avoid name collisions.
 
+// The generated parser has a large inline symbol stack. Semantic actions
+// construct independent AST nodes. Clear all stack and lexer references
+// before returning the scratch space to the pool, even after syntax errors.
+var parserScratch = sync.Pool{New: func() any { return new(yyParserImpl) }}
+
+func parseWithScratch(tokenizer *Tokenizer) int {
+	p := parserScratch.Get().(*yyParserImpl)
+	result := p.Parse(tokenizer)
+	*p = yyParserImpl{}
+	parserScratch.Put(p)
+	return result
+}
+
 // Parse parses the SQL in full and returns a Statement, which
 // is the AST representation of the query. If a DDL statement
 // is partially parsed but still contains a syntax error, the
 // error is ignored and the DDL is returned anyway.
 func Parse(sql string) (Statement, error) {
 	tokenizer := NewStringTokenizer(sql)
-	if yyParse(tokenizer) != 0 {
+	if parseWithScratch(tokenizer) != 0 {
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(sql)), "with") {
 			if stmt, err := parseWithCompatibility(sql); err != nil {
 				return nil, err

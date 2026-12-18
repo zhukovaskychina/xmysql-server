@@ -1,6 +1,7 @@
 package blob
 
 import (
+	"crypto/rand"
 	"fmt"
 	"sync"
 	"time"
@@ -138,6 +139,13 @@ func (bm *BlobManager) WriteBlob(spaceID, segmentID uint32, data []byte) (basic.
 		return basic.OffPageRef{}, fmt.Errorf("blob data is empty")
 	}
 
+	// File flush LSN is only meaningful on the tablespace header. On
+	// overflow pages this field distinguishes successive allocations of
+	// identical data at the same physical addresses.
+	var generation [8]byte
+	if _, err := rand.Read(generation[:]); err != nil {
+		return basic.OffPageRef{}, err
+	}
 	pageCount := (len(data) + BlobPageDataSize - 1) / BlobPageDataSize
 	pageNos := make([]uint32, 0, pageCount)
 	for i := 0; i < pageCount; i++ {
@@ -149,6 +157,13 @@ func (bm *BlobManager) WriteBlob(spaceID, segmentID uint32, data []byte) (basic.
 		pageNos = append(pageNos, pageNo)
 	}
 
+	batch, grouped := bm.store.(interface {
+		WritePageGroup(uint32, map[uint32][]byte) error
+	})
+	var images map[uint32][]byte
+	if grouped {
+		images = make(map[uint32][]byte, len(pageNos))
+	}
 	for i, pageNo := range pageNos {
 		next := uint32(0)
 		if i+1 < len(pageNos) {
@@ -160,9 +175,14 @@ func (bm *BlobManager) WriteBlob(spaceID, segmentID uint32, data []byte) (basic.
 			end = len(data)
 		}
 		page := pages.NewBlobPage(spaceID, pageNo, uint64(segmentID))
+		page.FileHeader.FilePageFileFlushLSN = generation
 		if err := page.SetBlobData(data[offset:end], uint32(len(data)), uint32(offset), next); err != nil {
 			bm.freeAllocatedPages(segmentID, pageNos)
 			return basic.OffPageRef{}, fmt.Errorf("set blob data on page %d: %w", pageNo, err)
+		}
+		if grouped {
+			images[pageNo] = page.Serialize()
+			continue
 		}
 		if err := bm.store.WritePage(spaceID, pageNo, page.Serialize()); err != nil {
 			bm.freeAllocatedPages(segmentID, pageNos)
@@ -170,6 +190,12 @@ func (bm *BlobManager) WriteBlob(spaceID, segmentID uint32, data []byte) (basic.
 		}
 	}
 
+	if grouped {
+		if err := batch.WritePageGroup(spaceID, images); err != nil {
+			bm.freeAllocatedPages(segmentID, pageNos)
+			return basic.OffPageRef{}, fmt.Errorf("write blob page group: %w", err)
+		}
+	}
 	bm.Lock()
 	bm.stats.TotalBlobs++
 	bm.stats.TotalPages += uint64(pageCount)

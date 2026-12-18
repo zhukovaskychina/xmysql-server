@@ -195,22 +195,26 @@ func TestVersionChainBuilding(t *testing.T) {
 		// 添加多个版本
 		for i := 0; i < 5; i++ {
 			entry := &UndoLogEntry{
-				LSN:     uint64(100 + i),
-				TrxID:   txID,
-				TableID: 1,
-				Type:    LOG_TYPE_UPDATE,
-				Data:    []byte("version data"),
+				LSN:      uint64(100 + i),
+				RecordID: recordID,
+				TrxID:    txID,
+				TableID:  1,
+				Type:     LOG_TYPE_UPDATE,
+				Data:     []byte("version data"),
 			}
 			undoManager.Append(entry)
 		}
 
 		// 构建版本链
+		assert.NoError(t, undoManager.Append(&UndoLogEntry{TrxID: txID, TableID: 1, RecordID: recordID + 1, Type: LOG_TYPE_UPDATE, Data: []byte("different key")}))
 		chain, err := undoManager.BuildVersionChain(recordID, txID)
 		assert.NoError(t, err)
 		assert.NotNil(t, chain)
 
 		// 验证版本链
+		assert.Len(t, chain.versions, 5)
 		latestVersion := chain.GetLatestVersion()
+		assert.Equal(t, uint64(104), latestVersion.lsn)
 		assert.NotNil(t, latestVersion)
 		assert.Equal(t, txID, latestVersion.txID)
 

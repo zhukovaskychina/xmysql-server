@@ -58,6 +58,9 @@ type IBDSpace struct {
 	active   bool   // 活动状态
 
 	// Space management
+	recoveredLimit     uint32 // pages present on open, without in-memory extents
+	recoveredFree      []uint32
+	blobFree           map[uint32]bool
 	nextExtent         uint32                           // 下一个可用的区ID
 	nextPage           uint32                           // 下一个可用的页号
 	extents            map[uint32]*extent.UnifiedExtent // 区管理器 (使用 UnifiedExtent)
@@ -133,9 +136,8 @@ func NewIBDSpace(ibdFile *ibd.IBD_File, isSystem bool) *IBDSpace {
 }
 
 // RecoverAllocationsFromFileSize reconstructs the in-memory page allocation
-// table for an already existing tablespace file. Allocation metadata is still
-// not durable, so this conservative recovery marks every page present in the
-// file as allocated.
+// table for an existing tablespace. Only verified BLOB free markers
+// override the conservative file-size based allocation map.
 func (s *IBDSpace) RecoverAllocationsFromFileSize() error {
 	s.Lock()
 	defer s.Unlock()
@@ -153,6 +155,8 @@ func (s *IBDSpace) RecoverAllocationsFromFileSize() error {
 		pageCount++
 	}
 
+	s.recoveredLimit = pageCount
+	s.recoveredFree = nil
 	s.pageAllocs = make(map[uint32]bool, pageCount)
 	for pageNo := uint32(0); pageNo < pageCount; pageNo++ {
 		s.pageAllocs[pageNo] = true
@@ -163,7 +167,7 @@ func (s *IBDSpace) RecoverAllocationsFromFileSize() error {
 		s.extentCount = (pageCount + PagesPerExtent - 1) / PagesPerExtent
 		s.nextExtent = s.extentCount
 	}
-	return nil
+	return s.recoverBlobFreesLocked(pageCount)
 }
 
 // ID returns the space ID
@@ -172,6 +176,8 @@ func (s *IBDSpace) ID() uint32 {
 }
 
 // Name returns the space name
+func (s *IBDSpace) Epoch() uint64 { return s.ibdFile.Epoch() }
+
 func (s *IBDSpace) Name() string {
 	return s.name
 }
@@ -198,11 +204,34 @@ func (s *IBDSpace) AllocatePage() (uint32, error) {
 	if !s.active {
 		return 0, fmt.Errorf("tablespace %d is not active", s.id)
 	}
+	for len(s.recoveredFree) > 0 {
+		i := len(s.recoveredFree) - 1
+		no := s.recoveredFree[i]
+		s.recoveredFree = s.recoveredFree[:i]
+		if no >= s.nextPage || no >= s.recoveredLimit || s.pageAllocs[no] {
+			continue
+		}
+		if err := s.reuseBlobLocked(no); err != nil {
+			s.recoveredFree = append(s.recoveredFree, no)
+			return 0, err
+		}
+		s.pageAllocs[no] = true
+		s.pageCount++
+		return no, nil
+	}
 	for extentID, ext := range s.extents {
 		if !s.pageManagedExtents[extentID] {
 			continue
 		}
 		if pageNo, err := ext.AllocatePage(); err == nil {
+			if err := s.reuseBlobLocked(pageNo); err != nil {
+				_ = ext.FreePage(pageNo)
+				return 0, err
+			}
+			if !s.pageAllocs[pageNo] {
+				s.pageAllocs[pageNo] = true
+				s.pageCount++
+			}
 			return pageNo, nil
 		}
 	}
@@ -319,6 +348,14 @@ func (s *IBDSpace) FreePage(pageNo uint32) error {
 		return nil
 	}
 
+	// Reopening an existing file restores the page map without extent
+	// objects. Only explicit frees may make these pages reusable.
+	if pageNo < s.recoveredLimit && pageNo >= 3 {
+		delete(s.pageAllocs, pageNo)
+		s.pageCount--
+		s.recoveredFree = append(s.recoveredFree, pageNo)
+		return nil
+	}
 	return fmt.Errorf("page %d has no owning extent in tablespace %d", pageNo, s.id)
 }
 
@@ -326,8 +363,10 @@ func (s *IBDSpace) FreePage(pageNo uint32) error {
 
 // FlushToDisk writes a page to disk
 func (s *IBDSpace) FlushToDisk(pageNo uint32, content []byte) error {
-	s.Lock()
-	defer s.Unlock()
+	// Hold the allocation stable. IBD_File coordinates readers and writers
+	// for the same page and provides the Sync barrier.
+	s.RLock()
+	defer s.RUnlock()
 
 	if !s.active {
 		return fmt.Errorf("tablespace %d is not active", s.id)
@@ -349,6 +388,47 @@ func (s *IBDSpace) FlushToDisk(pageNo uint32, content []byte) error {
 	}
 
 	return nil
+}
+
+// FlushPageRun validates the whole allocation before writing any bytes.
+func (s *IBDSpace) FlushPageRun(first uint32, data []byte) error {
+	s.RLock()
+	defer s.RUnlock()
+	n := len(data) / common.PageSize
+	if !s.active || n == 0 || len(data)%common.PageSize != 0 || uint64(first)+uint64(n) > 1<<32 {
+		return fmt.Errorf("invalid page run in tablespace %d", s.id)
+	}
+	for i := range n {
+		if no := first + uint32(i); !s.pageAllocs[no] {
+			return fmt.Errorf("page %d is not allocated", no)
+		}
+	}
+	return s.ibdFile.WritePageRun(first, data)
+}
+
+// FlushPageBatch holds the allocation map stable across both durability fences.
+func (s *IBDSpace) FlushPageBatch(numbers []uint32, data []byte) error {
+	s.RLock()
+	defer s.RUnlock()
+	if !s.active {
+		return fmt.Errorf("tablespace %d is not active", s.id)
+	}
+	for _, no := range numbers {
+		if !s.pageAllocs[no] {
+			return fmt.Errorf("page %d is not allocated", no)
+		}
+	}
+	return s.ibdFile.WritePageBatch(numbers, data)
+}
+
+// Sync provides the ordering barrier between staged index pages and root publication.
+func (s *IBDSpace) Sync() error {
+	s.RLock()
+	defer s.RUnlock()
+	if !s.active {
+		return fmt.Errorf("tablespace %d is not active", s.id)
+	}
+	return s.ibdFile.Sync()
 }
 
 // LoadPageByPageNumber reads a page from disk
@@ -549,6 +629,7 @@ func (s *IBDSpace) ShrinkToFit() error {
 	if err := s.ibdFile.TruncateToPages(targetPages); err != nil {
 		return fmt.Errorf("failed to shrink tablespace %d to %d pages: %v", s.id, targetPages, err)
 	}
+	s.recoveredLimit = min(s.recoveredLimit, targetPages)
 	s.nextPage = targetPages
 	s.nextExtent = (targetPages + PagesPerExtent - 1) / PagesPerExtent
 	return nil

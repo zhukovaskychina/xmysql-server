@@ -489,9 +489,8 @@ func (e *XMySQLExecutor) executeFlushTables(ctx *ExecutionContext, query string)
 	if e == nil || e.storageManager == nil {
 		return true, fmt.Errorf("storage manager is not configured")
 	}
-	if err := e.storageManager.Flush(); err != nil {
-		return true, fmt.Errorf("FLUSH TABLES failed: %w", err)
-	}
+	// Exclude writers before draining WAL-backed pages so a commit cannot
+	// slip between the flush and the start of a physical export.
 	if withReadLock {
 		queryContext := context.Background()
 		if ctx != nil && ctx.Context != nil {
@@ -500,6 +499,12 @@ func (e *XMySQLExecutor) executeFlushTables(ctx *ExecutionContext, query string)
 		if err := e.holdGlobalReadLock(queryContext, ctx.Session); err != nil {
 			return true, err
 		}
+	}
+	if err := e.storageManager.Flush(); err != nil {
+		if withReadLock {
+			e.releaseGlobalReadLock(ctx.Session)
+		}
+		return true, fmt.Errorf("FLUSH TABLES failed: %w", err)
 	}
 	return true, nil
 }

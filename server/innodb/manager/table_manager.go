@@ -154,10 +154,17 @@ func (tm *TableManager) InvalidateTableMetadata(schemaName, tableName string) er
 
 // GetTableMetadata 获取表的元数据
 func (tm *TableManager) GetTableMetadata(ctx context.Context, schemaName, tableName string) (*metadata.TableMeta, error) {
-	tm.mu.RLock()
-	defer tm.mu.RUnlock()
-
 	cacheKey := tm.getCacheKey(schemaName, tableName)
+	tm.mu.RLock()
+	cached, ok := tm.tableMetaCache[cacheKey]
+	tm.mu.RUnlock()
+	if ok {
+		return cached, nil
+	}
+
+	// Serialize cache fills with DDL invalidation and other first readers.
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
 	if metadata, ok := tm.tableMetaCache[cacheKey]; ok {
 		return metadata, nil
 	}

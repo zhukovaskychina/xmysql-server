@@ -190,6 +190,7 @@ func (e *XMySQLExecutor) executeInsertStatement(ctx *ExecutionContext, stmt *sql
 		tableStorageManager,
 	)
 	storageIntegratedExecutor.SetDataDir(e.getDataDir())
+	storageIntegratedExecutor.owner = e
 	storageIntegratedExecutor.SetVectorIndexManager(e.vectorIndexManager)
 	storageIntegratedExecutor.SetClientFoundRows(sessionFoundRowsEnabled(session))
 	storageIntegratedExecutor.SetForeignKeyChecks(sessionForeignKeyChecksEnabled(session))
@@ -365,6 +366,7 @@ func (e *XMySQLExecutor) executeUpdateStatement(ctx *ExecutionContext, stmt *sql
 		tableStorageManager,
 	)
 	storageIntegratedExecutor.SetDataDir(e.getDataDir())
+	storageIntegratedExecutor.owner = e
 	storageIntegratedExecutor.SetVectorIndexManager(e.vectorIndexManager)
 	storageIntegratedExecutor.SetClientFoundRows(sessionFoundRowsEnabled(session))
 	storageIntegratedExecutor.SetForeignKeyChecks(sessionForeignKeyChecksEnabled(session))
@@ -501,6 +503,7 @@ func (e *XMySQLExecutor) executeDeleteStatement(ctx *ExecutionContext, stmt *sql
 		tableStorageManager,
 	)
 	storageIntegratedExecutor.SetDataDir(e.getDataDir())
+	storageIntegratedExecutor.owner = e
 	storageIntegratedExecutor.SetVectorIndexManager(e.vectorIndexManager)
 	storageIntegratedExecutor.SetClientFoundRows(sessionFoundRowsEnabled(session))
 	storageIntegratedExecutor.SetForeignKeyChecks(sessionForeignKeyChecksEnabled(session))
